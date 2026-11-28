@@ -1,0 +1,123 @@
+// Каталог планів. Фільтри зберігаються в URL (?q=&city=&category_id=&from=&to=&spots=1),
+// тому посиланням можна поділитися, а «Назад» повертає ті самі результати.
+// /explore?activity=ID відкриває сторінку деталей (activity.js).
+import { h, icon, mount, announce } from '../core/dom.js';
+import { getState } from '../core/store.js';
+import { activities as activitiesApi } from '../api/endpoints.js';
+import { isAborted } from '../api/client.js';
+import { activityCard, sortAvailableFirst, activityHref } from '../components/activity-card.js';
+import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
+import { createPlanButton } from '../components/activity-form.js';
+import { count, kyivDayBoundsUtc } from '../core/format.js';
+import { getCategoryPrefs } from '../core/session.js';
+import { updateQuery, navigate } from '../core/router.js';
+import { positiveInt } from '../core/url.js';
+import { renderActivity } from './activity.js';
+
+const QUERY_MAX = 100;
+
+function toApiParams(query) {
+  const params = new URLSearchParams();
+  const q = (query.get('q') || '').trim().slice(0, QUERY_MAX);
+  const city = (query.get('city') || '').trim().slice(0, QUERY_MAX);
+  const category = positiveInt(query.get('category_id') || '');
+  if (q) params.set('q', q);
+  if (city) params.set('city', city);
+  if (category) params.set('category_id', String(category));
+  const from = kyivDayBoundsUtc(query.get('from') || '');
+  const to = kyivDayBoundsUtc(query.get('to') || '');
+  if (from) params.set('from_date', from.from);
+  if (to) params.set('to_date', to.to);
+  if (query.get('spots') === '1') params.set('spots', 'true');
+  return params;
+}
+
+function renderList(container, query) {
+  const { categories } = getState();
+  const results = h('div', { id: 'results' });
+  const status = h('p', { class: 'results-status', role: 'status', 'aria-live': 'polite' });
+
+  const searchInput = h('input', { class: 'input', type: 'search', id: 'q', name: 'q', maxlength: QUERY_MAX, value: query.get('q') || '', placeholder: 'Кіно, біг, настолки…', autocomplete: 'off', enterkeyhint: 'search' });
+  const cityInput = h('input', { class: 'input', id: 'city', name: 'city', maxlength: QUERY_MAX, value: query.get('city') || '', placeholder: 'Будь-яке місто', autocomplete: 'address-level2' });
+  const categorySelect = h('select', { class: 'select', id: 'category_id', name: 'category_id' },
+    h('option', { value: '' }, 'Усі категорії'),
+    categories.map((c) => h('option', { value: c.id, selected: String(c.id) === query.get('category_id') }, c.name)));
+  const fromInput = h('input', { class: 'input', type: 'date', id: 'from', name: 'from', value: query.get('from') || '' });
+  const toInput = h('input', { class: 'input', type: 'date', id: 'to', name: 'to', value: query.get('to') || '' });
+  const spots = h('input', { type: 'checkbox', id: 'spots', name: 'spots', value: '1', checked: query.get('spots') === '1' });
+  const advancedOpen = Boolean(query.get('from') || query.get('to') || query.get('spots'));
+
+  const form = h('form', { class: 'filters', role: 'search', 'aria-label': 'Пошук планів' },
+    h('div', { class: 'filters-main' },
+      h('div', { class: 'field field-search' }, h('label', { class: 'field-label', for: 'q' }, 'Що шукаєш'),
+        h('div', { class: 'input-icon' }, icon('search', 'icon'), searchInput)),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'city' }, 'Місто'), cityInput),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'category_id' }, 'Категорія'), categorySelect),
+      h('button', { type: 'submit', class: 'btn btn-primary filters-submit' }, icon('search'), 'Знайти')),
+    h('details', { class: 'filters-more', open: advancedOpen },
+      h('summary', {}, icon('sliders-horizontal', 'icon icon-sm'), 'Більше фільтрів'),
+      h('div', { class: 'filters-advanced' },
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'from' }, 'Від дати'), fromInput),
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'to' }, 'До дати'), toInput),
+        h('label', { class: 'checkbox', for: 'spots' }, spots, 'Лише з вільними місцями'))));
+
+  const reset = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Скинути фільтри');
+
+  container.append(h('section', { class: 'page container', 'aria-labelledby': 'explore-title' },
+    h('div', { class: 'page-head' },
+      h('div', {}, h('h1', { id: 'explore-title' }, 'Плани у Львові'),
+        h('p', {}, 'Обирай за настроєм, датою чи категорією. Повні плани стоять наприкінці списку.')),
+      getState().me ? createPlanButton((a) => navigate(activityHref(a.id))) : null),
+    form,
+    h('div', { class: 'results-bar' }, status, reset),
+    results));
+
+  let timer = null;
+  const readForm = () => {
+    const params = new URLSearchParams();
+    for (const [key, value] of new FormData(form)) if (String(value).trim()) params.set(key, String(value).trim());
+    return params;
+  };
+  const load = async (params) => {
+    loading(results, 'Шукаємо плани', 6);
+    status.textContent = 'Шукаємо…';
+    try {
+      const items = sortAvailableFirst(await activitiesApi.list(toApiParams(params), 'explore'), getCategoryPrefs());
+      doneLoading(results);
+      const text = items.length ? `Знайдено ${count(items.length, ['план', 'плани', 'планів'])}` : 'Нічого не знайдено';
+      status.textContent = text;
+      mount(results, items.length
+        ? h('div', { class: 'card-grid' }, items.map((a) => activityCard(a, { headingLevel: 'h2' })))
+        : emptyState({
+          iconName: 'search', title: 'За цими фільтрами планів немає', text: 'Спробуй інші дати чи категорію або запропонуй власний план.',
+          action: h('div', { class: 'empty-actions' }, h('button', { type: 'button', class: 'btn btn-secondary', on: { click: () => reset.click() } }, 'Скинути фільтри'),
+            getState().me ? createPlanButton((a) => navigate(activityHref(a.id))) : h('a', { class: 'btn btn-primary', href: '/welcome' }, 'Створити акаунт')),
+        }));
+    } catch (error) {
+      if (isAborted(error)) return; // новіший запит уже в дорозі
+      doneLoading(results);
+      status.textContent = '';
+      mount(results, errorState(error, () => load(params)));
+    }
+  };
+  const apply = () => { const params = readForm(); updateQuery(params); load(params); };
+
+  form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); apply(); announce('Результати оновлено'); });
+  form.addEventListener('input', (e) => { if (e.target.matches('input[type=search], #city')) { clearTimeout(timer); timer = setTimeout(apply, 300); } });
+  form.addEventListener('change', (e) => { if (e.target.matches('select, input[type=date], input[type=checkbox]')) apply(); });
+  reset.addEventListener('click', () => { form.reset(); for (const el of form.elements) if ('value' in el && el.type !== 'checkbox' && el.type !== 'submit') el.value = ''; spots.checked = false; apply(); searchInput.focus(); });
+  const onSaved = () => load(readForm());
+  window.addEventListener('linkup:activity-saved', onSaved);
+
+  load(query);
+  return () => { clearTimeout(timer); window.removeEventListener('linkup:activity-saved', onSaved); };
+}
+
+export const explorePage = {
+  title: (ctx) => (ctx.query.get('activity') ? 'План' : 'Плани'),
+  render(container, ctx) {
+    const id = positiveInt(ctx.query.get('activity') || '');
+    if (ctx.query.has('activity')) return renderActivity(container, id);
+    return renderList(container, ctx.query);
+  },
+};

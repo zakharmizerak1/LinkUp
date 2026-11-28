@@ -2,77 +2,36 @@
 <html lang="uk">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8f5">
-  <meta name="description" content="Знаходь людей для спільних планів. Створи зустріч або приєднайся до активності у своєму місті.">
-  <title>LinkUp - плани стають кращими разом</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#faf6ef">
+  <meta name="description" content="LinkUp — компанія для спільних планів у Львові: прогулянки, настільні ігри, кіно, спорт. Створи план або приєднайся до чужого.">
+  <title>LinkUp — компанія для спільних планів у Львові</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/onest-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/literata-cyrillic-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+  <link rel="stylesheet" href="/static/css/layout.css">
   <link rel="stylesheet" href="/static/enhancements.css">
+  <script src="/static/theme-init.js"></script>
+  <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="/" aria-label="LinkUp — на головну"><span class="brand-mark">↗</span>linkup</a>
-    <nav class="main-nav" id="mainNav" aria-label="Головна навігація">
-      <a href="/" data-route>Головна</a>+
-      <a href="/explore" data-route>Активності</a>
-      <a href="/how" data-route>Як це працює</a>
-    </nav>
-    <button class="menu-toggle" id="menuToggle" aria-expanded="false" aria-controls="mainNav" aria-label="Відкрити навігацію">☰</button>
-    <div class="auth" id="auth"></div>
-  </header>
-
-  <main>
-    <section class="hero shell home-section">
-      <div class="hero-copy">
-        <div class="eyebrow"><span class="live-dot"></span> НОВІ ЛЮДИ. СПІЛЬНІ ПЛАНИ.</div>
-        <h1>Гарні плани<br>люблять <span>компанію.</span></h1>
-        <p class="hero-lead">Знайди своїх для кіно, спорту, прогулянки чи будь-якої маленької пригоди.</p>
-        <div class="hero-actions">
-          <a class="button button-primary" href="#discover">Знайти активність <span aria-hidden="true">↗</span></a>
-          <button class="button button-quiet" id="heroCreateBtn"><span class="plus">＋</span> Створити план</button>
-        </div>
-        <div class="social-proof"><div class="avatar-stack"><span>М</span><span>А</span><span>С</span><span>＋</span></div><span>Плани, які починаються з «а ходімо?»</span></div>
+  <a class="skip-link" href="#main">Перейти до вмісту</a>
+  <header class="site-header" id="site-header"></header>
+  <main id="main" tabindex="-1">
+    <noscript>
+      <div class="container page">
+        <h1>Увімкни JavaScript</h1>
+        <p>Для роботи LinkUp потрібен JavaScript. Сторонніх скриптів сайт не використовує.</p>
       </div>
-      <div class="hero-visual" aria-label="Приклад спільної активності">
-        <div class="visual-glow"></div>
-        <div class="floating-label label-top"><span class="label-icon">✳</span><span><b>Твоє місто</b><small>повне можливостей</small></span></div>
-        <article class="feature-card">
-          <div class="feature-image"><div class="image-sun"></div><div class="image-hill hill-back"></div><div class="image-hill hill-front"></div><span class="image-caption">МАЛЕНЬКІ ПЛАНИ · ВЕЛИКІ ІСТОРІЇ</span><span class="image-emoji">☀</span></div>
-          <div class="feature-body"><div class="feature-tag">ПЛАН НА ВЕЧІР</div><h2>Прогулянка<br>перед заходом сонця</h2><div class="feature-meta"><span>◷ Сьогодні, 18:30</span><span>⌖ Львів</span></div><div class="feature-bottom"><div class="mini-people"><span>Н</span><span>О</span><span>+2</span></div><span class="feature-spots">Ще 2 місця <i></i></span></div></div>
-        </article>
-        <div class="floating-label label-bottom"><span class="sparkle">✦</span><span><b>Знайомства</b><small>починаються наживо</small></span></div>
-        <div class="visual-orbit orbit-a"></div><div class="visual-orbit orbit-b"></div>
-      </div>
-    </section>
-
-    <section class="discover shell" id="discover">
-      <div class="section-heading"><div><div class="eyebrow">ТВОЯ НАСТУПНА ЗУСТРІЧ</div><h2>Куди сьогодні?</h2><p>Обери активність або фільтруй за своїми планами.</p></div><div class="section-count"><strong id="activityCount">—</strong><span>відкритих планів</span></div></div>
-      <form id="filters" class="search-panel">
-        <label class="search-field search-text"><span class="field-icon">⌕</span><span class="field-content"><small>Пошук</small><input id="q" placeholder="Наприклад, кіно чи футбол"></span></label>
-        <label class="search-field"><span class="field-icon">⌖</span><span class="field-content"><small>Місто</small><input id="city" placeholder="Будь-яке місто"></span></label>
-        <label class="search-field"><span class="field-icon">◇</span><span class="field-content"><small>Категорія</small><select id="category"><option value="">Усі активності</option></select></span></label>
-        <button class="button button-primary search-submit">Показати плани <span>↗</span></button>
-        <details class="advanced-filters"><summary>Більше фільтрів</summary><div class="advanced-fields"><label>Від дати<input id="fromDate" type="date"></label><label>До дати<input id="toDate" type="date"></label><label class="toggle-field"><input id="spots" type="checkbox"><span class="toggle"></span>Тільки з вільними місцями</label></div></details>
-      </form>
-      <div class="results-bar"><span id="resultCount">Завантажуємо активності…</span><button id="clearFilters" class="clear-button" type="button">Скинути фільтри</button></div>
-      <div class="cards" id="cards" aria-live="polite"></div>
-    </section>
-
-    <section class="manifesto home-section" id="how"><div class="manifesto-inner shell"><div class="manifesto-art"><div class="manifesto-ring ring-one"></div><div class="manifesto-ring ring-two"></div><span>✳</span><div class="manifesto-caption">НЕ ЧЕКАЙ НА «КОЛИСЬ»</div></div><div class="manifesto-copy"><div class="eyebrow">ЛЕГКО ПОЧАТИ</div><h2>Трохи сміливості.<br><span>Багато спільного.</span></h2><div class="steps"><article><b>01</b><div><h3>Знайди своє</h3><p>Обери план за містом, датою або настроєм.</p></div></article><article><b>02</b><div><h3>Напиши автору</h3><p>Залиш заявку та дочекайся підтвердження.</p></div></article><article><b>03</b><div><h3>Побачимось</h3><p>Домовляйтесь про деталі й зустрічайтесь наживо.</p></div></article></div></div></div></section>
-    <section class="last-call shell home-section"><div><div class="eyebrow">ТВОЯ ЧЕРГА</div><h2>Запропонуй щось<br><span>своє.</span></h2></div><button class="button button-dark" id="bottomCreateBtn">Створити активність <span>↗</span></button></section>
-    <section id="routePage" class="route-page shell" hidden></section>
+    </noscript>
   </main>
-
-  <footer class="footer shell"><a class="brand" href="/" data-route><span class="brand-mark">↗</span>linkup</a><span>Спільні плани починаються тут.</span><span>Навчальний проєкт · бази даних</span></footer>
-
-  <dialog id="authDialog"><form id="authForm" class="dialog-card" method="dialog"><button class="close" type="button" data-close="authDialog" aria-label="Закрити">×</button><div class="dialog-kicker">LINKUP ACCOUNT</div><h2 id="authTitle">З поверненням</h2><p class="dialog-intro">Увійди, щоб створювати плани та знайомитися.</p><div id="registerFields" hidden><label>Твоє ім’я<input name="name" minlength="2" autocomplete="name"></label><label>Місто<input name="city" autocomplete="address-level2"></label></div><label>Email<input name="email" type="email" required autocomplete="email"></label><label>Пароль<input name="password" type="password" minlength="10" required autocomplete="current-password"></label><button class="button button-primary button-full" id="authSubmit">Увійти <span>↗</span></button><button type="button" class="text-button" id="toggleAuth">Створити акаунт</button><p class="error" id="authError"></p></form></dialog>
-
-  <dialog id="activityDialog"><form id="activityForm" class="dialog-card" method="dialog"><button class="close" type="button" data-close="activityDialog" aria-label="Закрити">×</button><div class="dialog-kicker">ПЛАНУЙ РАЗОМ</div><h2>Створи активність</h2><p class="dialog-intro">Додай деталі — і нехай компанія знайдеться.</p><label>Назва<input name="title" required minlength="3" maxlength="140" placeholder="Вечірня прогулянка"></label><label>Категорія<select name="category_id" required></select></label><label>Коротко про план<textarea name="description" rows="3" placeholder="Що будемо робити?"></textarea></label><div class="form-row"><label>Місто<input name="city" required placeholder="Львів"></label><label>Місце<input name="location" placeholder="Парк, кав’ярня..."></label></div><div class="form-row"><label>Дата та час<input name="starts_at" type="datetime-local" required></label><label>Учасників<input name="max_participants" type="number" min="2" max="100" value="4" required></label></div><button class="button button-primary button-full">Опублікувати план <span>↗</span></button><p class="error" id="activityError"></p></form></dialog>
-
-  <dialog id="detailDialog"><div class="dialog-card" id="detailContent"></div></dialog>
-
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="/static/app.js"></script>
+  <footer class="site-footer" id="site-footer"></footer>
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Навігація"></nav>
+  <div class="toasts" id="toasts"></div>
+  <div class="visually-hidden" id="sr-announcer" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>
