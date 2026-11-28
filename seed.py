@@ -3,7 +3,7 @@ from argparse import ArgumentParser
 from datetime import timedelta
 from sqlalchemy import select
 from app.database import engine, prepare_sqlite, SessionLocal, utc_now
-from app.models import Activity, Category, Conversation, Interest, User
+from app.models import Activity, Category, Conversation, Interest, User, districts
 from app.main import hash_password
 
 parser = ArgumentParser()
@@ -21,6 +21,10 @@ try:
         if not db.scalar(select(Category).where(Category.name==name)): db.add(Category(name=name))
     for name in interests:
         if not db.scalar(select(Interest).where(Interest.name==name)): db.add(Interest(name=name))
+    existing_districts = set(db.scalars(select(districts.c.name)))
+    for name in ("Галицький", "Залізничний", "Личаківський", "Сихівський", "Франківський", "Шевченківський"):
+        if name not in existing_districts:
+            db.execute(districts.insert().values(name=name))
     db.flush()
     if not args.catalog_only and not db.scalar(select(User).where(User.email=="demo@linkup.local")):
         demo=User(name="Олена",email="demo@linkup.local",password_hash=hash_password("demo12345"),city="Львів",bio="Люблю активні вихідні й нові знайомства.")
