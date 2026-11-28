@@ -1,0 +1,39 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+linkup.db
+.env
+.linkup_secret
+
+# Local Python environments and tool caches
+/venv/
+/.envrc
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local environment variables and private keys
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local SQLite databases and sidecar files
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite*-journal
+*.sqlite*-shm
+*.sqlite*-wal
+
+# Impeccable settings and hook consent for this machine
+/.impeccable/*.local.json
