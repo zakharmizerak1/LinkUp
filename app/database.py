@@ -1,11 +1,20 @@
 import os
 from datetime import datetime, timezone
-from sqlalchemy import DateTime, TypeDecorator, create_engine, inspect, select, text
+from sqlalchemy import DateTime, TypeDecorator, create_engine, event, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./linkup.db")
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=connect_args, hide_parameters=True)
+def create_database_engine(url):
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    database_engine = create_engine(url, connect_args=connect_args, hide_parameters=True)
+    if database_engine.dialect.name == "sqlite":
+        @event.listens_for(database_engine, "connect")
+        def enable_foreign_keys(connection, _record):
+            connection.execute("PRAGMA foreign_keys=ON")
+    return database_engine
+
+
+engine = create_database_engine(DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 class Base(DeclarativeBase):
@@ -67,6 +76,10 @@ def prepare_sqlite(database_engine=engine):
 
 def naive_utc(value):
     return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+def utc_isoformat(value):
+    return naive_utc(value).isoformat() + "Z"
 
 
 class UTCDateTime(TypeDecorator):

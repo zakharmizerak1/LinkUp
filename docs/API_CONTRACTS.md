@@ -1,6 +1,6 @@
 # Контракти API LinkUp
 
-Нижче наведено чинні JSON-маршрути FastAPI. Ідентифікатори у прикладах умовні. Авторизація передається як `Authorization: Bearer <token>`, JSON як `Content-Type: application/json`. До публічних маршрутів із необов’язковим токеном можна звертатись анонімно. Формат помилки — `{"detail":"Недостатньо прав"}`, для 422 від валідатора `detail` може бути масивом об’єктів з `loc`, `msg`, `type`. Клієнт не має залежати від тексту повідомлення. Успішний 204 не містить JSON.
+Нижче наведено чинні JSON-маршрути FastAPI. Ідентифікатори у прикладах умовні. Авторизація передається як `Authorization: Bearer <token>`, JSON як `Content-Type: application/json`. До публічних маршрутів із необов’язковим токеном можна звертатись анонімно. Формат помилки — `{"detail":"Недостатньо прав"}`, для 422 від валідатора відповідь має вигляд `{"detail":"Перевір поля форми","fields":{"password":"Значення закоротке"}}`. Значення з запиту не повертаються. Інші помилки можуть містити тільки `detail`. Клієнт не має залежати від тексту повідомлення. Успішний 204 не містить JSON.
 
 ## Реалізовані маршрути
 
@@ -42,7 +42,7 @@
 - **RegisterIn** — `{"name":"Олена","email":"olena@example.test","password":"example-passphrase","city":"Львів","interest_ids":[1,2]}`. Ім’я 2–80, email 5–255, пароль 10–128 символів. Місто до 100 і список інтересів необов’язкові. Email нормалізується.
 - **LoginIn** — `{"email":"olena@example.test","password":"example-passphrase"}`. Email і пароль обов’язкові.
 - **ProfileIn** — `{"name":"Олена","city":"Львів","bio":"Люблю прогулянки","interest_ids":[2]}`. Ім’я обов’язкове. Опис до 1000, місто до 100, інтереси за ID. PUT замінює передані дані профілю, пропущені додаткові поля цього тіла мають порожні значення.
-- **ActivityIn** — `{"title":"Вечірня прогулянка","category_id":2,"city":"Львів","starts_at":"2027-01-20T18:00:00+02:00","max_participants":4,"location":"Центр","budget":0,"latitude":49.84,"longitude":24.03}`. Заголовок 3–140, місто 2–100, місткість 2–100. Опис до 3000 і місце до 160 можна пропустити. Додаткові поля `district_id`, `budget` у гривнях з двома десятковими знаками, `latitude` і `longitude` разом, `age_min`, `age_max` від 0 до 150, `activity_format` до 32 символів. У старому PUT пропуск цих семи полів зберігає їх поточний стан, явний null очищає. Парні координати потрібно передавати або очищати разом. Дата зі зміщенням перетворюється на UTC. Дати без зміщення API трактує як UTC для сумісності. Чинна відповідь серіалізує час як ISO 8601 без суфікса UTC, тому клієнт має явно трактувати його як UTC.
+- **ActivityIn** — `{"title":"Вечірня прогулянка","category_id":2,"city":"Львів","starts_at":"2027-01-20T18:00:00+02:00","max_participants":4,"location":"Центр","budget":0,"latitude":49.84,"longitude":24.03}`. Заголовок 3–140, місто 2–100, місткість 2–100. Опис до 3000 і місце до 160 можна пропустити. Додаткові поля `district_id`, `budget` у гривнях з двома десятковими знаками, `latitude` і `longitude` разом, `age_min`, `age_max` від 0 до 150, `activity_format` до 32 символів. У старому PUT пропуск цих семи полів зберігає їх поточний стан, явний null очищає. Парні координати потрібно передавати або очищати разом. Дата зі зміщенням перетворюється на UTC. Дати без зміщення API трактує як UTC для сумісності. Відповіді серіалізують часові мітки як ISO 8601 в UTC із суфіксом `Z`.
 - **Пошук активностей** — `city` і `q` рядки. `q` шукає в назві, описі та місці. `category_id` int, `category_ids` повторювані int. Категорії об’єднуються через АБО, інші фільтри — через І. `from_date` і `to_date` включно, ISO 8601. Для дня у Львові клієнт передає відповідні часові межі. `spots` boolean за замовчуванням false. `max_budget` десяткове невід’ємне число, активності з невідомим бюджетом такий фільтр виключає. Порядок `starts_at`, `id`.
 - **RequestIn** — `{"message":"Є вільний вечір"}`, необов’язковий рядок до 500.
 - **StatusIn** — `{"status":"accepted"}`. Допустимий ввід `accepted`, `rejected`, `withdrawn`.
@@ -59,7 +59,7 @@
   "Lookup": {"id":2,"name":"Прогулянки"},
   "Activity": {
     "id":12,"title":"Вечірня прогулянка","description":"","category":{"id":2,"name":"Прогулянки"},
-    "city":"Львів","location":"Центр","starts_at":"2027-01-20T16:00:00","max_participants":4,
+    "city":"Львів","location":"Центр","starts_at":"2027-01-20T16:00:00Z","max_participants":4,
     "participant_count":1,"spots_left":3,"host":{"id":2,"name":"Олена","city":"Львів"},
     "my_request_status":null,"status":"open","district_id":null,"budget":0,"latitude":49.84,"longitude":24.03,
     "age_min":null,"age_max":null,"activity_format":null,"participants":[{"id":2,"name":"Олена","city":"Львів","role":"host"}],
@@ -67,13 +67,13 @@
   },
   "Request":{"id":90,"status":"pending","message":"Є вільний вечір"},
   "Decision":{"id":90,"status":"accepted"},
-  "Message":{"id":14,"body":"До зустрічі!","created_at":"2027-01-19T16:15:00","sender":{"id":2,"name":"Олена"}},
+  "Message":{"id":14,"body":"До зустрічі!","created_at":"2027-01-19T16:15:00Z","sender":{"id":2,"name":"Олена"}},
   "Overview":{"users":2,"activities":1,"completed_activities":0,"pending_requests":1},
-  "AdminUser":{"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","role":"user","created_at":"2027-01-19T16:00:00"}
+  "AdminUser":{"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","role":"user","created_at":"2027-01-19T16:00:00Z"}
 }
 ```
 
-`RequestHistory` має поля `id`, `status`, `message`, `created_at`, `activity` (повний Activity без requests). `Chat` має `conversation_id`, `activity` (Activity без requests), `last_message` (null або `{"body":"До зустрічі!","created_at":"2027-01-19T16:15:00","sender_id":2}`). Позначення `[]` означає масив відповідних об’єктів. Учасники мають `role` host чи participant, `status` активності — open, completed, cancelled. `requests` додається лише на зазначених маршрутах.
+`RequestHistory` має поля `id`, `status`, `message`, `created_at`, `activity` (повний Activity без requests). `Chat` має `conversation_id`, `activity` (Activity без requests), `last_message` (null або `{"body":"До зустрічі!","created_at":"2027-01-19T16:15:00Z","sender_id":2}`). Позначення `[]` означає масив відповідних об’єктів. Учасники мають `role` host чи participant, `status` активності — open, completed, cancelled. `requests` додається лише на зазначених маршрутах.
 
 ## Заплановано
 

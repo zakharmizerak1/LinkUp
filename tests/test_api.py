@@ -141,7 +141,7 @@ def test_activity_history_and_timezone(client):
     response = client.post("/api/activities", headers=auth(host), json=values)
     assert response.status_code == 201
     activity = response.json()
-    assert datetime.fromisoformat(activity["starts_at"]) == starts.astimezone(timezone.utc).replace(tzinfo=None)
+    assert datetime.fromisoformat(activity["starts_at"]) == starts.astimezone(timezone.utc)
     url = f"/api/activities/{activity['id']}"
     filtered = client.get("/api/activities", params={"category_ids": category_id, "max_budget": 15})
     assert filtered.json()[0]["id"] == activity["id"]
@@ -158,3 +158,43 @@ def test_activity_history_and_timezone(client):
     assert client.delete(url, headers=auth(host)).status_code == 204
     assert client.get(url).status_code == 404
     assert client.get("/api/my/activities", headers=auth(host)).json()[0]["status"] == "cancelled"
+
+
+def test_validation_errors_omit_input_and_reject_blank_fields(client):
+    secret = "private"
+    registration = client.post("/api/auth/register", json={
+        "email": "blank@example.test", "name": "   ", "password": secret,
+    })
+    assert registration.status_code == 422
+    assert secret not in registration.text
+    assert set(registration.json()["fields"]) == {"name", "password"}
+    assert isinstance(registration.json()["detail"], str)
+
+    host = register(client, "validation@example.test", "Організатор")
+    profile = client.put("/api/me", headers=auth(host), json={"name": "  "})
+    assert profile.status_code == 422
+    assert "name" in profile.json()["fields"]
+
+    category = client.get("/api/categories").json()[0]["id"]
+    activity = client.post("/api/activities", headers=auth(host), json={
+        "title": "    ", "city": "  ", "category_id": category, "max_participants": 2,
+        "starts_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+    })
+    assert activity.status_code == 422
+    assert set(activity.json()["fields"]) == {"title", "city"}
+
+
+def test_activity_round_trip_retains_instant_across_offsets(client):
+    host = register(client, "timezone@example.test", "Організатор")
+    category = client.get("/api/categories").json()[0]["id"]
+    values = {"title": "Перевірка часу", "city": "Львів", "category_id": category,
+              "starts_at": "2031-03-30T04:30:00+03:00", "max_participants": 3}
+    activity = client.post("/api/activities", headers=auth(host), json=values).json()
+    assert activity["starts_at"] == "2031-03-30T01:30:00Z"
+
+    values["starts_at"] = "2031-10-26T03:30:00+02:00"
+    updated = client.put(f"/api/activities/{activity['id']}", headers=auth(host), json=values)
+    assert updated.status_code == 200
+    assert updated.json()["starts_at"] == "2031-10-26T01:30:00Z"
+    params = {"from_date": "2031-10-26T03:30:00+02:00", "to_date": "2031-10-26T01:30:00Z"}
+    assert [row["id"] for row in client.get("/api/activities", params=params).json()] == [activity["id"]]

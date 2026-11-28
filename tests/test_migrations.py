@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.database import Base, prepare_sqlite
+from app.database import Base, create_database_engine, prepare_sqlite
 from app.models import Category, Conversation, JoinRequest, User
 
 
@@ -64,5 +64,21 @@ def test_sqlite_prepares_legacy_file_without_touching_existing_records(tmp_path)
             user = db.get(User, 1)
             assert (user.name, user.role, user.token_version) == ("Марта", "user", 0)
             assert [chat.activity_id for chat in db.scalars(select(Conversation))] == [1]
+    finally:
+        engine.dispose()
+
+
+def test_sqlite_application_engine_enforces_foreign_keys_on_every_connection(tmp_path):
+    from sqlalchemy import text
+
+    engine = create_database_engine(f"sqlite:///{(tmp_path / 'foreign_keys.db').as_posix()}")
+    try:
+        prepare_sqlite(engine)
+        with engine.connect() as first, engine.connect() as second:
+            for connection in (first, second):
+                assert connection.scalar(text("PRAGMA foreign_keys")) == 1
+                with pytest.raises(IntegrityError):
+                    connection.execute(text("INSERT INTO user_interests VALUES (404, 404)"))
+                connection.rollback()
     finally:
         engine.dispose()

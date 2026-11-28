@@ -5,13 +5,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
-from .database import engine, get_db, naive_utc, prepare_sqlite, utc_now
+from .database import engine, get_db, naive_utc, prepare_sqlite, utc_isoformat, utc_now
 from .participation import active_participation, finish_activity, lock_activity, participant_count, require_open, resolve_request
 from .models import User, Category, Interest, Activity, JoinRequest, Conversation, Message, districts, moderation_actions, user_profiles
 
@@ -21,7 +23,30 @@ async def lifespan(_app):
         prepare_sqlite()
     yield
 
-app = FastAPI(lifespan=lifespan, title="LinkUp API", version="1.0.0", description="Пошук компанії для спільних активностей")
+class ApiValidationError(BaseModel):
+    detail: str
+    fields: dict[str, str] = Field(default_factory=dict)
+
+
+app = FastAPI(lifespan=lifespan, responses={422: {"model": ApiValidationError}}, title="LinkUp API", version="1.0.0", description="Пошук компанії для спільних активностей")
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, error: RequestValidationError):
+    if not request.url.path.startswith("/api/"):
+        return await request_validation_exception_handler(request, error)
+    messages = {
+        "missing": "Обов’язкове поле",
+        "string_too_short": "Значення закоротке",
+        "string_too_long": "Значення задовге",
+        "json_invalid": "Некоректний JSON",
+    }
+    fields = {}
+    for issue in error.errors():
+        location = issue["loc"]
+        field = ".".join(str(part) for part in location[1:]) if issue["type"] != "json_invalid" else ""
+        fields.setdefault(field or "_request", messages.get(issue["type"], "Некоректне значення"))
+    return JSONResponse(status_code=422, content={"detail": "Перевір поля форми", "fields": fields})
+
 
 @app.middleware("http")
 async def security_headers(request:Request,call_next):
@@ -93,12 +118,18 @@ def admin_user(user:User=Depends(current_user)) -> User:
     if user.role!="admin": raise HTTPException(403,"Доступ лише для адміністратора")
     return user
 
+def trim_text(value):
+    return value.strip() if isinstance(value, str) else value
+
+
 class RegisterIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     email: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=10, max_length=128)
     city: str = Field(default="", max_length=100)
     interest_ids: list[int] = Field(default_factory=list)
+    normalize_name = field_validator("name", mode="before")(trim_text)
+
     @field_validator("email")
     @classmethod
     def validate_email(cls,value):
@@ -113,6 +144,9 @@ class ProfileIn(BaseModel):
     city: str = Field(default="", max_length=100)
     bio: str = Field(default="", max_length=1000)
     interest_ids: list[int] = Field(default_factory=list)
+    normalize_name = field_validator("name", mode="before")(trim_text)
+
+
 class ActivityIn(BaseModel):
     title: str = Field(min_length=3, max_length=140)
     description: str = Field(default="", max_length=3000)
@@ -129,6 +163,8 @@ class ActivityIn(BaseModel):
     age_max: int | None = Field(default=None, ge=0, le=150)
     activity_format: str | None = Field(default=None, max_length=32)
 
+    normalize_required_text = field_validator("title", "city", mode="before")(trim_text)
+
     @field_validator("starts_at")
     @classmethod
     def normalize_starts_at(cls, value):
@@ -144,7 +180,7 @@ def user_dict(u: User):
 def activity_dict(a: Activity, db: Session, viewer_id: int | None = None, full=False):
     accepted = participant_count(db, a.id) - 1
     mine = db.scalar(select(JoinRequest).where(JoinRequest.activity_id==a.id, JoinRequest.user_id==viewer_id)) if viewer_id else None
-    result = {"id":a.id,"title":a.title,"description":a.description,"category":{"id":a.category.id,"name":a.category.name},"city":a.city,"location":a.location,"starts_at":a.starts_at.isoformat(),"max_participants":a.max_participants,"participant_count":accepted+1,"spots_left":max(0,a.max_participants-accepted-1),"host":{"id":a.host.id,"name":a.host.name,"city":a.host.city},"my_request_status":mine.effective_status if mine else None}
+    result = {"id":a.id,"title":a.title,"description":a.description,"category":{"id":a.category.id,"name":a.category.name},"city":a.city,"location":a.location,"starts_at":utc_isoformat(a.starts_at),"max_participants":a.max_participants,"participant_count":accepted+1,"spots_left":max(0,a.max_participants-accepted-1),"host":{"id":a.host.id,"name":a.host.name,"city":a.host.city},"my_request_status":mine.effective_status if mine else None}
     result.update(status=a.status, district_id=a.district_id,
                   budget=float(a.budget) if a.budget is not None else None,
                   latitude=a.latitude, longitude=a.longitude,
@@ -291,7 +327,7 @@ def update_activity(activity_id: int, data: ActivityIn, user: User=Depends(curre
     if a.host_id!=user.id: raise HTTPException(403,"Редагувати може лише автор")
     require_open(a)
     if not db.get(Category,data.category_id): raise HTTPException(400,"Категорію не знайдено")
-    if data.starts_at.replace(tzinfo=None)<utc_now(): raise HTTPException(400,"Дата активності має бути в майбутньому")
+    if data.starts_at <= utc_now(): raise HTTPException(400,"Дата активності має бути в майбутньому")
     if data.max_participants < participant_count(db, a.id):
         raise HTTPException(400, "Ліміт не може бути меншим за кількість учасників")
     optional = ("district_id", "budget", "latitude", "longitude", "age_min", "age_max", "activity_format")
@@ -366,7 +402,7 @@ def my_activities(user:User=Depends(current_user),db:Session=Depends(get_db)):
 @app.get("/api/my/requests")
 def my_requests(user:User=Depends(current_user),db:Session=Depends(get_db)):
     rows=db.scalars(select(JoinRequest).options(joinedload(JoinRequest.activity).joinedload(Activity.host),joinedload(JoinRequest.activity).joinedload(Activity.category)).where(JoinRequest.user_id==user.id).order_by(JoinRequest.created_at.desc())).all()
-    return [{"id":r.id,"status":r.effective_status,"message":r.message,"created_at":r.created_at.isoformat(),"activity":activity_dict(r.activity,db,user.id)} for r in rows]
+    return [{"id":r.id,"status":r.effective_status,"message":r.message,"created_at":utc_isoformat(r.created_at),"activity":activity_dict(r.activity,db,user.id)} for r in rows]
 
 def can_chat(activity_id:int,user:User,db:Session)->bool:
     activity=db.get(Activity,activity_id)
@@ -383,7 +419,7 @@ def list_chats(user:User=Depends(current_user),db:Session=Depends(get_db)):
         conversation=activity.conversation
         if not conversation: continue
         last=db.scalar(select(Message).where(Message.conversation_id==conversation.id).order_by(Message.created_at.desc(),Message.id.desc()).limit(1))
-        result.append({"conversation_id":conversation.id,"activity":activity_dict(activity,db,user.id),"last_message":({"body":last.body,"created_at":last.created_at.isoformat(),"sender_id":last.sender_id} if last else None)})
+        result.append({"conversation_id":conversation.id,"activity":activity_dict(activity,db,user.id),"last_message":({"body":last.body,"created_at":utc_isoformat(last.created_at),"sender_id":last.sender_id} if last else None)})
     return result
 
 @app.get("/api/chats/{conversation_id}/messages")
@@ -392,7 +428,7 @@ def get_messages(conversation_id:int,user:User=Depends(current_user),db:Session=
     if not conversation or not can_chat(conversation.activity_id,user,db): raise HTTPException(404,"Чат не знайдено")
     rows=db.scalars(select(Message).options(joinedload(Message.sender)).where(Message.conversation_id==conversation_id).order_by(Message.created_at.desc(),Message.id.desc()).limit(limit)).all()
     rows=list(reversed(rows))
-    return [{"id":m.id,"body":m.body,"created_at":m.created_at.isoformat(),"sender":{"id":m.sender.id,"name":m.sender.name}} for m in rows]
+    return [{"id":m.id,"body":m.body,"created_at":utc_isoformat(m.created_at),"sender":{"id":m.sender.id,"name":m.sender.name}} for m in rows]
 
 @app.post("/api/chats/{conversation_id}/messages",status_code=201)
 def send_message(conversation_id:int,data:MessageIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
@@ -405,7 +441,7 @@ def send_message(conversation_id:int,data:MessageIn,user:User=Depends(current_us
     if not body: raise HTTPException(422,"Повідомлення не може бути порожнім")
     message=Message(conversation_id=conversation_id,sender_id=user.id,body=body)
     db.add(message);db.commit();db.refresh(message)
-    return {"id":message.id,"body":message.body,"created_at":message.created_at.isoformat(),"sender":{"id":user.id,"name":user.name}}
+    return {"id":message.id,"body":message.body,"created_at":utc_isoformat(message.created_at),"sender":{"id":user.id,"name":user.name}}
 
 @app.get("/api/admin/overview")
 def admin_overview(_:User=Depends(admin_user),db:Session=Depends(get_db)):
@@ -422,7 +458,7 @@ def admin_overview(_:User=Depends(admin_user),db:Session=Depends(get_db)):
 @app.get("/api/admin/users")
 def admin_users(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=250),offset:int=Query(default=0,ge=0)):
     rows=db.scalars(select(User).order_by(User.created_at.desc()).offset(offset).limit(limit)).all()
-    return [{"id":u.id,"name":u.name,"email":u.email,"city":u.city,"role":u.role,"created_at":u.created_at.isoformat()} for u in rows]
+    return [{"id":u.id,"name":u.name,"email":u.email,"city":u.city,"role":u.role,"created_at":utc_isoformat(u.created_at)} for u in rows]
 
 @app.get("/api/admin/activities")
 def admin_activities(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=250),offset:int=Query(default=0,ge=0)):
