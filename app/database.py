@@ -1,11 +1,11 @@
 import os
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy import DateTime, TypeDecorator, create_engine, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./linkup.db")
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+engine = create_engine(DATABASE_URL, connect_args=connect_args, hide_parameters=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 class Base(DeclarativeBase):
@@ -35,6 +35,54 @@ def prepare_sqlite(database_engine=engine):
         if "token_version" not in user_columns:
             connection.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
 
+        # Legacy SQLite files are upgraded additively; PostgreSQL uses Alembic.
+        columns = {
+            "activities": {
+                "district_id": "INTEGER REFERENCES districts(id) ON DELETE RESTRICT",
+                "budget": "NUMERIC(12,2)",
+                "latitude": "FLOAT",
+                "longitude": "FLOAT",
+                "age_min": "INTEGER",
+                "age_max": "INTEGER",
+                "activity_format": "VARCHAR(32)",
+                "photo_key": "TEXT",
+                "status": "VARCHAR(16) DEFAULT 'open' NOT NULL",
+                "closed_at": "DATETIME",
+            },
+            "join_requests": {
+                "resolved_at": "DATETIME",
+                "ended_at": "DATETIME",
+                "end_reason": "VARCHAR(16)",
+            },
+        }
+        for table, definitions in columns.items():
+            existing = {column["name"] for column in inspect(connection).get_columns(table)}
+            for name, definition in definitions.items():
+                if name not in existing:
+                    connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
     with Session(bind=database_engine) as session, session.begin():
         missing = select(Activity.id).where(~Activity.conversation.has())
         session.add_all(Conversation(activity_id=activity_id) for activity_id in session.scalars(missing))
+
+def naive_utc(value):
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+class UTCDateTime(TypeDecorator):
+    """Store UTC instants while keeping the existing naive UTC application values."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(DateTime(timezone=dialect.name == "postgresql"))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        value = naive_utc(value)
+        return value.replace(tzinfo=timezone.utc) if dialect.name == "postgresql" else value
+
+    def process_result_value(self, value, dialect):
+        return naive_utc(value) if value is not None else None
