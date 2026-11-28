@@ -1,11 +1,12 @@
 """Інтерактивно створює адміністратора або безпечно підвищує існуючий акаунт."""
 from getpass import getpass
 from sqlalchemy import select
-from app.database import Base, engine, SessionLocal
+from app.database import engine, prepare_sqlite, SessionLocal
 from app.main import hash_password
 from app.models import User
 
-Base.metadata.create_all(engine)
+if engine.dialect.name == "sqlite":
+    prepare_sqlite()
 email=input("Email адміністратора: ").strip().lower()
 password=getpass("Пароль (мінімум 12 символів): ")
 if len(password)<12:

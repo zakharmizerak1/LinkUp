@@ -1,4 +1,5 @@
 import base64, hashlib, hmac, json, os, re, secrets
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -6,22 +7,18 @@ from fastapi import FastAPI, Depends, HTTPException, Header, Query, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, func, inspect, text, or_
+from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session, joinedload
-from .database import Base, engine, get_db, utc_now, SessionLocal
+from .database import engine, get_db, prepare_sqlite, utc_now
 from .models import User, Category, Interest, Activity, JoinRequest, Conversation, Message
 
-Base.metadata.create_all(bind=engine)
-with engine.begin() as connection:
-    user_columns={column["name"] for column in inspect(engine).get_columns("users")}
-    if "role" not in user_columns: connection.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'user'"))
-    if "token_version" not in user_columns: connection.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
-with SessionLocal() as startup_db:
-    existing_conversations=set(startup_db.scalars(select(Conversation.activity_id)))
-    for activity_id in startup_db.scalars(select(Activity.id)):
-        if activity_id not in existing_conversations: startup_db.add(Conversation(activity_id=activity_id))
-    startup_db.commit()
-app = FastAPI(title="LinkUp API", version="1.0.0", description="Пошук компанії для спільних активностей")
+@asynccontextmanager
+async def lifespan(_app):
+    if engine.dialect.name == "sqlite":
+        prepare_sqlite()
+    yield
+
+app = FastAPI(lifespan=lifespan, title="LinkUp API", version="1.0.0", description="Пошук компанії для спільних активностей")
 
 @app.middleware("http")
 async def security_headers(request:Request,call_next):

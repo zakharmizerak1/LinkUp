@@ -1,4 +1,5 @@
 import pytest
+from alembic import command
 from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
@@ -11,11 +12,17 @@ from app.models import Category, Interest
 
 def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 
-@pytest.fixture
-def client():
-    engine=create_engine("sqlite://",connect_args={"check_same_thread":False},poolclass=StaticPool)
-    TestingSession=sessionmaker(bind=engine,autoflush=False,expire_on_commit=False)
-    Base.metadata.create_all(engine)
+@pytest.fixture(params=["sqlite", "postgresql"])
+def client(request, monkeypatch):
+    if request.param == "sqlite":
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        Base.metadata.create_all(engine)
+    else:
+        engine = request.getfixturevalue("postgres_engine")
+        command.upgrade(request.getfixturevalue("alembic_config"), "head")
+    TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    monkeypatch.setattr(main, "prepare_sqlite", lambda: None)
+    monkeypatch.setattr(main, "_attempts", {})
     def override_db():
         db=TestingSession()
         try: yield db
@@ -26,7 +33,9 @@ def client():
     with TestClient(app) as c:
         c.testing_session=TestingSession
         yield c
-    app.dependency_overrides.clear();Base.metadata.drop_all(engine);engine.dispose()
+    app.dependency_overrides.clear()
+    if request.param == "sqlite":
+        engine.dispose()
 
 def register(client,email,name):
     response=client.post("/api/auth/register",json={"name":name,"email":email,"password":"password123","city":"Львів"})

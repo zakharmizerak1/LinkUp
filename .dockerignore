@@ -1,0 +1,16 @@
+**
+!Dockerfile
+!requirements-lock.txt
+!alembic.ini
+!app/
+!app/**
+!migrations/
+!migrations/**
+!docker/
+!docker/migrate.py
+!tests/
+!tests/**
+!seed.py
+!create_admin.py
+**/__pycache__/
+**/*.pyc
