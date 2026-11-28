@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#faf6ef">
+  <meta name="robots" content="noindex">
+  <title>Дизайн-система LinkUp</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/components.css">
+  <link rel="stylesheet" href="/static/css/layout.css">
+  <link rel="stylesheet" href="/static/enhancements.css">
+  <link rel="stylesheet" href="/static/css/design-system.css">
+  <script src="/static/theme-init.js"></script>
+  <script type="module" src="/static/js/design-system.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти до вмісту</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="LinkUp — до застосунку"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle class="mark-a" cx="12" cy="16" r="9"/><circle class="mark-b" cx="20" cy="16" r="9"/></svg><span aria-hidden="true">linkup</span></a>
+      <nav class="main-nav" aria-label="Розділи дизайн-системи">
+        <ul role="list"><li><a href="#foundations">Основи</a></li><li><a href="#components">Компоненти</a></li><li><a href="#states">Стани</a></li><li><a href="#prototypes">Прототипи</a></li></ul>
+      </nav>
+      <div class="header-actions">
+        <div class="segmented" role="radiogroup" aria-label="Тема">
+          <label><input type="radio" name="theme" value="system"> Системна</label>
+          <label><input type="radio" name="theme" value="light"> Світла</label>
+          <label><input type="radio" name="theme" value="dark"> Темна</label>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1" class="container ds">
+    <section class="page ds-intro">
+      <h1>Дизайн-система LinkUp</h1>
+      <p class="muted">Концепція A, «Міський блокнот», версія 0.2.</p>
+      <p class="muted">Живі компоненти з тих самих файлів CSS, що й застосунок. Приклади нижче заповнено умовним текстом і не є реальними даними. Розділ «Прототипи» показує функції, яких ще немає в API, — вони не працюють.</p>
+    </section>
+
+    <section class="ds-section" id="foundations" aria-labelledby="foundations-title">
+      <h2 id="foundations-title">Основи</h2>
+      <h3>Кольори</h3>
+      <ul class="swatches" role="list">
+        <li><span class="swatch" data-sw="bg"></span><b>Фон</b><code>--color-bg</code></li>
+        <li><span class="swatch" data-sw="surface"></span><b>Поверхня</b><code>--color-surface</code></li>
+        <li><span class="swatch" data-sw="text"></span><b>Текст</b><code>--color-text</code><small>15.9:1</small></li>
+        <li><span class="swatch" data-sw="text-muted"></span><b>Допоміжний</b><code>--color-text-muted</code><small>6.3:1</small></li>
+        <li><span class="swatch" data-sw="primary"></span><b>Теракота</b><code>--color-primary</code><small>білий текст 5.35:1</small></li>
+        <li><span class="swatch" data-sw="secondary"></span><b>Трамвайний зелений</b><code>--color-secondary</code><small>5.9:1</small></li>
+        <li><span class="swatch" data-sw="highlight"></span><b>Масляний</b><code>--color-highlight</code></li>
+        <li><span class="swatch" data-sw="focus"></span><b>Фокус</b><code>--color-focus</code><small>5.4:1</small></li>
+        <li><span class="swatch" data-sw="danger"></span><b>Помилка</b><code>--color-danger</code><small>6.1:1</small></li>
+        <li><span class="swatch" data-sw="border-strong"></span><b>Межа поля</b><code>--color-border-strong</code><small>3.46:1</small></li>
+      </ul>
+      <h3>Типографіка</h3>
+      <div class="type-scale">
+        <p class="display">Literata Display</p>
+        <p class="serif ts-h1">Заголовок сторінки — Literata 650</p>
+        <p class="serif ts-h2">Розділ — Literata 600</p>
+        <p class="ts-h3">Назва картки — Onest 600</p>
+        <p>Основний текст — Onest 400, 16 px, міжрядковий 1.55. Плани стають кращими разом.</p>
+        <p class="small muted">Допоміжний текст — 14 px</p>
+      </div>
+      <h3>Відступи й радіуси</h3>
+      <div class="spacing">
+        <span data-s="2">8</span><span data-s="4">16</span><span data-s="6">24</span><span data-s="8">32</span><span data-s="12">48</span><span data-s="16">64</span>
+      </div>
+      <div class="radii"><span class="r-sm">6</span><span class="r-md">10</span><span class="r-lg">16</span><span class="r-full">∞</span></div>
+    </section>
+
+    <section class="ds-section" id="components" aria-labelledby="components-title">
+      <h2 id="components-title">Компоненти</h2>
+      <h3>Кнопки</h3>
+      <div class="ds-row">
+        <button class="btn btn-primary" type="button">Основна дія</button>
+        <button class="btn btn-secondary" type="button">Вторинна</button>
+        <button class="btn btn-ghost" type="button">Третинна</button>
+        <button class="btn btn-danger" type="button">Небезпечна</button>
+        <button class="btn btn-primary" type="button" disabled>Недоступна</button>
+        <button class="btn btn-primary" type="button" aria-busy="true"><span class="spinner" aria-hidden="true"></span><span class="btn-label">Зберігаємо…</span></button>
+        <button class="btn btn-secondary btn-icon" type="button" aria-label="Налаштування" data-tooltip="Налаштування"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#settings"/></svg></button>
+      </div>
+      <h3>Поля</h3>
+      <form class="ds-grid" novalidate>
+        <div class="field"><label class="field-label" for="ds-name">Ім’я</label><input class="input" id="ds-name" placeholder="Наприклад, Олена" aria-describedby="ds-name-hint"><p class="field-hint" id="ds-name-hint">Видно іншим користувачам.</p></div>
+        <div class="field"><label class="field-label" for="ds-email">Email</label><input class="input" id="ds-email" type="email" value="a@b" aria-invalid="true" aria-describedby="ds-email-err"><p class="field-error" id="ds-email-err">Введи email у форматі name@example.com.</p></div>
+        <div class="field"><label class="field-label" for="ds-cat">Категорія</label><select class="select" id="ds-cat"><option>Настільні ігри</option><option>Кіно</option></select></div>
+        <div class="field"><label class="field-label" for="ds-dis">Недоступне поле</label><input class="input" id="ds-dis" value="тільки для читання" disabled></div>
+        <div class="field"><label class="field-label" for="ds-text">Опис <span class="optional">(необов’язково)</span></label><textarea class="textarea" id="ds-text" rows="2"></textarea></div>
+        <label class="checkbox"><input type="checkbox" checked> Лише з вільними місцями</label>
+      </form>
+      <h3>Чипи</h3>
+      <fieldset class="chips"><legend class="visually-hidden">Інтереси</legend>
+        <label class="chip"><input type="checkbox" checked><span><svg class="icon chip-check" aria-hidden="true"><use href="/static/icons.svg#check"/></svg>Біг</span></label>
+        <label class="chip"><input type="checkbox"><span><svg class="icon chip-check" aria-hidden="true"><use href="/static/icons.svg#check"/></svg>Кіно</span></label>
+        <label class="chip"><input type="checkbox" checked><span><svg class="icon chip-check" aria-hidden="true"><use href="/static/icons.svg#check"/></svg>Настільні ігри</span></label>
+      </fieldset>
+      <h3>Позначки й аватари</h3>
+      <div class="ds-row">
+        <span class="badge">Нейтральна</span><span class="badge badge-primary">Категорія</span><span class="badge badge-success">3 вільні місця</span><span class="badge badge-warning">Очікує рішення</span><span class="badge badge-danger">Місць немає</span><span class="badge badge-highlight">Ти організатор</span>
+        <span class="avatar avatar-sm" aria-hidden="true">О</span><span class="avatar" aria-hidden="true">М</span><span class="avatar avatar-lg" aria-hidden="true">І</span>
+      </div>
+      <h3>Картка плану (приклад компонента)</h3>
+      <div class="card-grid ds-cards">
+        <article class="card activity-card">
+          <div class="activity-card-head">
+            <div class="date-stamp" aria-hidden="true"><span class="dow">сб</span><span class="day">12</span><span class="mon">груд</span></div>
+            <div class="stack"><span class="badge">Настільні ігри</span><h4 class="ts-h3">Приклад назви плану</h4></div>
+          </div>
+          <p class="desc">Короткий опис плану займає щонайбільше два рядки, решта обрізається.</p>
+          <div class="activity-card-meta"><span>сб, 12 грудня, 18:30</span><span>Львів</span></div>
+          <div class="activity-card-foot"><span class="host"><span class="avatar avatar-sm" aria-hidden="true">А</span><span>Ім’я організатора</span></span><span class="badge badge-success">2 вільні місця</span></div>
+        </article>
+      </div>
+      <h3>Вкладки</h3>
+      <div class="tabs" role="tablist" aria-label="Приклад вкладок"><button class="tab" role="tab" aria-selected="true" type="button">Організовую</button><button class="tab" role="tab" aria-selected="false" tabindex="-1" type="button">Мої заявки</button></div>
+      <h3>Діалог і тост</h3>
+      <div class="ds-row">
+        <button class="btn btn-secondary" type="button" data-demo="dialog">Відкрити діалог</button>
+        <button class="btn btn-secondary" type="button" data-demo="toast">Показати тост</button>
+        <button class="btn btn-secondary" type="button" data-demo="toast-error">Тост помилки</button>
+      </div>
+    </section>
+
+    <section class="ds-section" id="states" aria-labelledby="states-title">
+      <h2 id="states-title">Стани</h2>
+      <div class="ds-grid">
+        <div><h3>Завантаження</h3><div class="card-grid" aria-hidden="true"><div class="skeleton skeleton-card"></div></div></div>
+        <div><h3>Порожній стан</h3><div class="empty-state"><svg class="icon icon-lg" aria-hidden="true"><use href="/static/icons.svg#search"/></svg><h4 class="serif ts-h2">За цими фільтрами планів немає</h4><p>Спробуй інші дати чи категорію.</p><button class="btn btn-secondary" type="button">Скинути фільтри</button></div></div>
+        <div><h3>Помилка</h3><div class="empty-state error-state"><svg class="icon icon-lg" aria-hidden="true"><use href="/static/icons.svg#wifi-off"/></svg><h4 class="serif ts-h2">Немає зʼєднання</h4><p>Перевір інтернет і спробуй ще раз.</p><button class="btn btn-secondary" type="button">Спробувати ще раз</button></div></div>
+        <div><h3>Повідомлення в контексті</h3><div class="stack"><p class="alert alert-info"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#info"/></svg><span>Твоя заявка очікує рішення.</span></p><p class="alert alert-warning"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#bell"/></svg><span>2 заявки чекають на твоє рішення.</span></p><p class="alert alert-danger"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#circle-alert"/></svg><span>Перевір поля форми.</span></p></div></div>
+      </div>
+    </section>
+
+    <section class="ds-section" id="prototypes" aria-labelledby="prototypes-title">
+      <h2 id="prototypes-title">Прототипи (функції ще не реалізовані)</h2>
+      <p class="alert alert-warning"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#info"/></svg><span>Ці компоненти лише показують напрям дизайну. API для них ще немає (FR-023, FR-031, FR-032, FR-038), тому кнопки вимкнено, а в застосунку їх не показано.</span></p>
+      <div class="ds-grid">
+        <article class="card proto"><span class="badge badge-highlight">Прототип · пошук людей</span>
+          <div class="person"><span class="avatar avatar-lg" aria-hidden="true">Н</span><div><b>Ім’я користувача</b><p class="small muted">Район · 3 спільні інтереси</p></div></div>
+          <div class="ds-row"><span class="badge">Біг</span><span class="badge">Кіно</span><span class="badge">Фотографія</span></div>
+          <button class="btn btn-secondary" type="button" disabled>Переглянути профіль</button></article>
+        <article class="card proto"><span class="badge badge-highlight">Прототип · сповіщення</span>
+          <ul class="notif" role="list"><li><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#check"/></svg><div><b>Заявку прийнято</b><p class="small muted">Організатор додав тебе до плану. 5 хв тому</p></div></li><li><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#message-circle"/></svg><div><b>Нове повідомлення в чаті</b><p class="small muted">План «Назва плану». 1 год тому</p></div></li></ul></article>
+        <article class="card proto"><span class="badge badge-highlight">Прототип · друзі</span>
+          <div class="person"><span class="avatar" aria-hidden="true">Д</span><div><b>Запит у друзі</b><p class="small muted">Ви були разом на 2 планах</p></div></div>
+          <div class="ds-row"><button class="btn btn-primary btn-sm" type="button" disabled>Прийняти</button><button class="btn btn-secondary btn-sm" type="button" disabled>Відхилити</button></div></article>
+        <article class="card proto"><span class="badge badge-highlight">Прототип · обране</span>
+          <div class="ds-row"><button class="btn btn-secondary btn-icon" type="button" aria-pressed="false" aria-label="Додати в обране" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#heart"/></svg></button><span class="small muted">Серце заповнюється з легким масштабуванням 0.85 → 1, 220 мс.</span></div></article>
+      </div>
+    </section>
+  </main>
+  <div class="toasts" id="toasts"></div>
+  <div class="visually-hidden" id="sr-announcer" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>

@@ -1,0 +1,28 @@
+Фотографії LinkUp — джерела й ліцензії
+Усі файли зменшено до 640 і 1280 px, перекодовано у WebP, метадані EXIF видалено.
+Зміни: масштабування, кадрування CSS (object-fit), стиснення.
+
+cafe-640.webp, cafe-1280.webp
+  Оригінал: File:Kredens Cafe, Lviv.jpg
+  Автор: Maksym Kozlenko
+  Ліцензія: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)
+  Сторінка: https://commons.wikimedia.org/wiki/File:Kredens_Cafe,_Lviv.jpg
+
+park-640.webp, park-1280.webp
+  Оригінал: File:Lviv-Stryiskyi Park-footpaths-1.jpg
+  Автор: Galvm
+  Ліцензія: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)
+  Сторінка: https://commons.wikimedia.org/wiki/File:Lviv-Stryiskyi_Park-footpaths-1.jpg
+
+square-640.webp, square-1280.webp
+  Оригінал: File:33 Market Square, Lviv (05).jpg
+  Автор: Aeou
+  Ліцензія: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0)
+  Сторінка: https://commons.wikimedia.org/wiki/File:33_Market_Square,_Lviv_(05).jpg
+
+view-640.webp, view-1280.webp
+  Оригінал: File:View over Lviv from High Castle - Lviv - Ukraine (26572458693) (2).jpg
+  Автор: Adam Jones from Kelowna, BC, Canada
+  Ліцензія: CC BY-SA 2.0 (https://creativecommons.org/licenses/by-sa/2.0)
+  Сторінка: https://commons.wikimedia.org/wiki/File:View_over_Lviv_from_High_Castle_-_Lviv_-_Ukraine_(26572458693)_(2).jpg
+
