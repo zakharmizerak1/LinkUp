@@ -128,3 +128,33 @@ def test_activity_owner_permissions_and_delete(client):
     assert client.put(f"/api/activities/{activity['id']}",headers=auth(host),json=data).json()["title"]=="Кіно у вихідні"
     assert client.delete(f"/api/activities/{activity['id']}",headers=auth(host)).status_code==204
     assert client.get(f"/api/activities/{activity['id']}").status_code==404
+
+
+def test_activity_history_and_timezone(client):
+    host = register(client, "historian@example.test", "Організатор")
+    guest = register(client, "participant@example.test", "Учасник")
+    category_id = client.get("/api/categories").json()[0]["id"]
+    starts = (datetime.now(timezone.utc) + timedelta(days=2)).astimezone(timezone(timedelta(hours=3)))
+    values = {"title": "Запланована зустріч", "city": "Львів", "category_id": category_id,
+              "starts_at": starts.isoformat(), "max_participants": 2, "budget": 15,
+              "latitude": 49.84, "longitude": 24.03}
+    response = client.post("/api/activities", headers=auth(host), json=values)
+    assert response.status_code == 201
+    activity = response.json()
+    assert datetime.fromisoformat(activity["starts_at"]) == starts.astimezone(timezone.utc).replace(tzinfo=None)
+    url = f"/api/activities/{activity['id']}"
+    filtered = client.get("/api/activities", params={"category_ids": category_id, "max_budget": 15})
+    assert filtered.json()[0]["id"] == activity["id"]
+    assert client.get("/api/activities", params={"max_budget": 14}).json() == []
+    assert client.post(url + "/complete", headers=auth(host)).status_code == 409
+
+    request = client.post(url + "/requests", headers=auth(guest), json={}).json()
+    assert client.patch(f"/api/requests/{request['id']}", headers=auth(host),
+                        json={"status": "accepted"}).status_code == 200
+    guest_id = client.get("/api/me", headers=auth(guest)).json()["id"]
+    assert client.delete(f"{url}/participants/{guest_id}", headers=auth(guest)).status_code == 204
+    history = client.get("/api/my/requests", headers=auth(guest)).json()
+    assert history[0]["status"] == "left" and history[0]["activity"]["spots_left"] == 1
+    assert client.delete(url, headers=auth(host)).status_code == 204
+    assert client.get(url).status_code == 404
+    assert client.get("/api/my/activities", headers=auth(host)).json()[0]["status"] == "cancelled"
