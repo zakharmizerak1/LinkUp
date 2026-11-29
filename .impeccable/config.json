@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "app/static/design-system.html"
+        ],
+        "createdAt": "2026-11-29T11:58:28.501Z",
+        "reason": "Claude Code: .tabs underline is the intended active-tab indicator; .ds-section has padding-block 48px (rendered scan clean)"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "app/static/css/tokens.css"
+        ],
+        "createdAt": "2026-11-29T11:58:28.687Z",
+        "reason": "User brief: concept A 'Міський блокнот' requires warm neutral paper background"
+      }
+    ]
+  }
+}

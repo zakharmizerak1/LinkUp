@@ -79,8 +79,20 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
 
 /* ---------- Каталог ---------- */
 .filters { display: grid; gap: var(--space-4); padding: var(--space-5); border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); }
-.filters-main { display: grid; gap: var(--space-4); }
-@media (min-width: 768px) { .filters-main { grid-template-columns: 2fr 1fr 1fr auto; align-items: end; } }
+.filters-main { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--space-3); }
+.filters-submit { width: var(--target-min); padding: 0; }
+.filters-submit-label { display: none; }
+@media (min-width: 768px) {
+  .filters-main { grid-template-columns: 2fr 1fr 1fr auto; gap: var(--space-4); }
+  .filters-submit { width: auto; padding: 0 var(--space-5); }
+  .filters-submit-label { display: inline; }
+}
+@media (max-width: 767px) {
+  .filters { padding: var(--space-4); gap: var(--space-2); }
+  .filters-advanced { grid-template-columns: 1fr 1fr; }
+  .filters-advanced > .field:first-child, .filters-advanced > .field:nth-child(2), .filters-advanced > .checkbox { grid-column: 1 / -1; }
+}
+@media (max-width: 1023px) { .page-head .page-create { display: none; } }
 .input-icon { position: relative; }
 .input-icon > .icon { position: absolute; left: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--color-text-muted); pointer-events: none; }
 .input-icon .input { padding-left: 2.5rem; }

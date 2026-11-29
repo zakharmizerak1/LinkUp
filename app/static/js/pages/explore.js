@@ -47,19 +47,36 @@ function renderList(container, query) {
   const spots = h('input', { type: 'checkbox', id: 'spots', name: 'spots', value: '1', checked: query.get('spots') === '1' });
   const advancedOpen = Boolean(query.get('from') || query.get('to') || query.get('spots'));
 
-  const form = h('form', { class: 'filters', role: 'search', 'aria-label': 'Пошук планів' },
-    h('div', { class: 'filters-main' },
-      h('div', { class: 'field field-search' }, h('label', { class: 'field-label', for: 'q' }, 'Що шукаєш'),
-        h('div', { class: 'input-icon' }, icon('search', 'icon'), searchInput)),
-      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'city' }, 'Місто'), cityInput),
-      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'category_id' }, 'Категорія'), categorySelect),
-      h('button', { type: 'submit', class: 'btn btn-primary filters-submit' }, icon('search'), 'Знайти')),
-    h('details', { class: 'filters-more', open: advancedOpen },
-      h('summary', {}, icon('sliders-horizontal', 'icon icon-sm'), 'Більше фільтрів'),
-      h('div', { class: 'filters-advanced' },
-        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'from' }, 'Від дати'), fromInput),
-        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'to' }, 'До дати'), toInput),
-        h('label', { class: 'checkbox', for: 'spots' }, spots, 'Лише з вільними місцями'))));
+  // Поля «Місто» та «Категорія»: на desktop — в основному ряду, на мобільному — у розкривній панелі «Фільтри».
+  const cityField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'city' }, 'Місто'), cityInput);
+  const categoryField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'category_id' }, 'Категорія'), categorySelect);
+  const submit = h('button', { type: 'submit', class: 'btn btn-primary filters-submit', 'aria-label': 'Знайти' }, icon('search'), h('span', { class: 'filters-submit-label' }, 'Знайти'));
+  const main = h('div', { class: 'filters-main' },
+    h('div', { class: 'field field-search' }, h('label', { class: 'field-label', for: 'q' }, 'Що шукаєш'),
+      h('div', { class: 'input-icon' }, icon('search', 'icon'), searchInput)),
+    submit);
+  const advanced = h('div', { class: 'filters-advanced' },
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'from' }, 'Від дати'), fromInput),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'to' }, 'До дати'), toInput),
+    h('label', { class: 'checkbox', for: 'spots' }, spots, 'Лише з вільними місцями'));
+  const summaryLabel = h('span', {}, 'Фільтри');
+  const details = h('details', { class: 'filters-more', open: advancedOpen },
+    h('summary', {}, icon('sliders-horizontal', 'icon icon-sm'), summaryLabel), advanced);
+  const form = h('form', { class: 'filters', role: 'search', 'aria-label': 'Пошук планів' }, main, details);
+
+  const wide = matchMedia('(min-width: 768px)');
+  const placeFields = () => {
+    if (wide.matches) { main.insertBefore(cityField, submit); main.insertBefore(categoryField, submit); }
+    else advanced.prepend(cityField, categoryField);
+  };
+  const updateSummary = () => {
+    const active = [cityInput.value.trim(), categorySelect.value, fromInput.value, toInput.value, spots.checked ? '1' : '']
+      .slice(wide.matches ? 2 : 0).filter(Boolean).length;
+    summaryLabel.textContent = wide.matches ? (active ? `Більше фільтрів (${active})` : 'Більше фільтрів') : (active ? `Фільтри (${active})` : 'Фільтри');
+  };
+  placeFields();
+  updateSummary();
+  wide.addEventListener('change', () => { placeFields(); updateSummary(); });
 
   const reset = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Скинути фільтри');
 
@@ -67,7 +84,7 @@ function renderList(container, query) {
     h('div', { class: 'page-head' },
       h('div', {}, h('h1', { id: 'explore-title' }, 'Плани у Львові'),
         h('p', {}, 'Обирай за настроєм, датою чи категорією. Повні плани стоять наприкінці списку.')),
-      getState().me ? createPlanButton((a) => navigate(activityHref(a.id))) : null),
+      getState().me ? createPlanButton((a) => navigate(activityHref(a.id)), { className: 'btn btn-primary page-create' }) : null),
     form,
     h('div', { class: 'results-bar' }, status, reset),
     results));
@@ -100,7 +117,7 @@ function renderList(container, query) {
       mount(results, errorState(error, () => load(params)));
     }
   };
-  const apply = () => { const params = readForm(); updateQuery(params); load(params); };
+  const apply = () => { const params = readForm(); updateQuery(params); updateSummary(); load(params); };
 
   form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); apply(); announce('Результати оновлено'); });
   form.addEventListener('input', (e) => { if (e.target.matches('input[type=search], #city')) { clearTimeout(timer); timer = setTimeout(apply, 300); } });
@@ -110,7 +127,7 @@ function renderList(container, query) {
   window.addEventListener('linkup:activity-saved', onSaved);
 
   load(query);
-  return () => { clearTimeout(timer); window.removeEventListener('linkup:activity-saved', onSaved); };
+  return () => { clearTimeout(timer); window.removeEventListener('linkup:activity-saved', onSaved); wide.removeEventListener('change', placeFields); };
 }
 
 export const explorePage = {
