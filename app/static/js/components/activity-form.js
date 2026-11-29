@@ -23,12 +23,12 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
     options: [{ value: '', label: 'Обери категорію' }, ...categories.map((c) => ({ value: c.id, label: c.name }))],
     value: activity?.category?.id ?? '',
   });
-  const description = field({ label: 'Що будемо робити', name: 'description', type: 'textarea', optional: true, maxlength: 3000, rows: 3, value: activity?.description });
+  const description = field({ label: 'Що будемо робити', name: 'description', type: 'textarea', optional: true, maxlength: 3000, rows: 3, value: activity?.description, hint: 'Опис бачать усі. Адресу пиши в полі «Місце зустрічі».' });
   const city = field({ label: 'Місто', name: 'city', required: true, minlength: 2, maxlength: 100, value: activity?.city ?? 'Львів', autocomplete: 'address-level2' });
   const location = field({
     label: 'Місце зустрічі', name: 'location', optional: true, maxlength: 160, value: activity?.location,
     placeholder: 'Кав’ярня, парк, площа',
-    hint: 'Обирай публічне місце. Не вказуй домашню адресу: це поле можуть бачити інші користувачі.',
+    hint: 'Точне місце бачать лише ти й підтверджені учасники. Інші бачать місто. Обирай публічне місце.',
   });
   const startsAt = field({ label: 'Дата й час (за Києвом)', name: 'starts_at', type: 'datetime-local', required: true, min: minLocalNow(), value: activity ? toKyivInputValue(activity.starts_at) : null });
   const capacity = field({

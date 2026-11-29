@@ -1,35 +1,27 @@
 // Сесія користувача на клієнті.
 //
-// Зараз backend видає bearer-токен, тож тимчасово тримаємо його в sessionStorage (живе до закриття вкладки,
-// не потрапляє в localStorage). Після переходу на серверні сесії з HttpOnly cookie (docs/security/CODEX_HANDOFF.md,
-// H-05) цей модуль перестане зберігати токен: JavaScript його взагалі не бачитиме, а `authHeader()` поверне {}.
+// Токен сесії живе лише в HttpOnly cookie (H-05): JavaScript його не бачить і нікуди не зберігає.
+// Тут лишається тільки прапорець «користувач увійшов» у пам'яті вкладки, щоб відрізнити
+// завершення сесії (401 після входу) від звичайної відповіді для гостя.
 
-const TOKEN_KEY = 'linkup_token';
+const LEGACY_TOKEN_KEY = 'linkup_token';
 // Персональні уподобання, які мають зникати при виході (SEC-022).
 const PERSONAL_KEYS = ['linkup_preferences', 'linkup_onboarding', 'linkup_category_prefs', 'linkup_funnel_v2'];
+
+let signedIn = false;
 
 function storage(kind) {
   try { return kind === 'local' ? window.localStorage : window.sessionStorage; } catch { return null; }
 }
 
-export function getToken() {
-  return storage('session')?.getItem(TOKEN_KEY) || null;
-}
-
-export function setToken(token) {
-  storage('session')?.setItem(TOKEN_KEY, token);
-  storage('local')?.removeItem(TOKEN_KEY); // прибираємо можливий старий запис зі старої версії
-}
-
-export function authHeader() {
-  const token = getToken();
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
+export function isSignedIn() { return signedIn; }
+export function markSignedIn(value) { signedIn = Boolean(value); }
 
 /** Повне очищення клієнтського стану після виходу або відкликання сесії. */
 export function clearSession() {
-  storage('session')?.removeItem(TOKEN_KEY);
-  storage('local')?.removeItem(TOKEN_KEY);
+  signedIn = false;
+  storage('session')?.removeItem(LEGACY_TOKEN_KEY);
+  storage('local')?.removeItem(LEGACY_TOKEN_KEY);
   for (const key of PERSONAL_KEYS) {
     storage('local')?.removeItem(key);
     storage('session')?.removeItem(key);
@@ -38,8 +30,11 @@ export function clearSession() {
 
 /** Небезпечні для персональних даних ключі зі старої версії інтерфейсу переносимо в sessionStorage. */
 export function migrateLegacyStorage() {
+  // Токени попередньої версії (bearer у сховищі) більше не дійсні й не повинні лишатися у браузері.
+  storage('session')?.removeItem(LEGACY_TOKEN_KEY);
   const local = storage('local');
   if (!local) return;
+  local.removeItem(LEGACY_TOKEN_KEY);
   const legacy = local.getItem('linkup_preferences');
   if (legacy && !storage('session')?.getItem('linkup_onboarding')) storage('session')?.setItem('linkup_onboarding', legacy);
   local.removeItem('linkup_preferences');

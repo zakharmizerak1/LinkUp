@@ -1,13 +1,13 @@
 // Єдиний клієнт API LinkUp.
-//  * JSON-запити до того самого джерела (credentials: 'same-origin' — готово до HttpOnly cookie);
-//  * поки backend видає bearer-токен — заголовок Authorization із session.js;
-//  * CSRF: якщо сервер почне ставити cookie `linkup_csrf`, клієнт автоматично надсилатиме її значення
-//    в заголовку X-CSRF-Token для POST/PUT/PATCH/DELETE (double-submit, CODEX_HANDOFF H-06);
+//  * JSON-запити до того самого джерела; сесія — HttpOnly cookie, яку браузер додає сам (H-05);
+//  * CSRF (H-06): для POST/PUT/PATCH/DELETE значення cookie `linkup_csrf` (`__Host-linkup_csrf` у production)
+//    іде в заголовку X-CSRF-Token. Якщо сервер відхилив токен як застарілий, клієнт один раз оновлює його
+//    через GET /api/auth/session і повторює запит;
 //  * скасування застарілих запитів через ключ (`key`), напр. пошук під час введення;
 //  * усі помилки — ApiError з українським повідомленням (errors.js).
 
 import { ApiError, toApiError, networkError, abortedError } from './errors.js';
-import { authHeader, clearSession, getToken } from '../core/session.js';
+import { clearSession, isSignedIn } from '../core/session.js';
 
 export { ApiError };
 
@@ -20,6 +20,16 @@ function readCookie(name) {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
 }
 
+export function csrfToken() {
+  return readCookie('__Host-linkup_csrf') || readCookie('linkup_csrf');
+}
+
+async function refreshCsrf() {
+  try {
+    await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+  } catch { /* повторний запит покаже помилку мережі */ }
+}
+
 function setBusy(delta) {
   pending = Math.max(0, pending + delta);
   document.documentElement.toggleAttribute('data-loading', pending > 0);
@@ -29,7 +39,7 @@ function setBusy(delta) {
  * @param {string} path шлях без префікса /api, напр. '/activities?city=Львів'
  * @param {{method?:string, body?:any, key?:string, signal?:AbortSignal}} options
  */
-export async function api(path, { method = 'GET', body, key, signal } = {}) {
+export async function api(path, { method = 'GET', body, key, signal, retried = false } = {}) {
   if (!path.startsWith('/')) throw new Error('API path must start with /');
   const upper = method.toUpperCase();
 
@@ -39,14 +49,14 @@ export async function api(path, { method = 'GET', body, key, signal } = {}) {
     controller = new AbortController();
     inflight.set(key, controller);
   }
-  const headers = { Accept: 'application/json', ...authHeader() };
+  const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (UNSAFE.has(upper)) {
-    const csrf = readCookie('linkup_csrf');
+    const csrf = csrfToken();
     if (csrf) headers['X-CSRF-Token'] = csrf;
   }
 
-  const hadToken = Boolean(getToken());
+  const hadSession = isSignedIn();
   setBusy(1);
   let response;
   try {
@@ -71,9 +81,13 @@ export async function api(path, { method = 'GET', body, key, signal } = {}) {
   if (type.includes('application/json')) data = await response.json().catch(() => null);
 
   if (!response.ok) {
+    if (response.status === 403 && data?.code === 'csrf_token' && !retried) {
+      await refreshCsrf();
+      return api(path, { method, body, key, signal, retried: true });
+    }
     const error = toApiError(response.status, data || {}, response.headers);
-    if (response.status === 401 && hadToken) {
-      // Токен прострочено або відкликано: очищаємо стан і просимо увійти знову.
+    if (response.status === 401 && hadSession) {
+      // Сесію прострочено або відкликано (вихід на іншому пристрої, зміна пароля): просимо увійти знову.
       clearSession();
       window.dispatchEvent(new CustomEvent('linkup:session-expired'));
     }

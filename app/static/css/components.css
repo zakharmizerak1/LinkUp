@@ -398,3 +398,6 @@ tr:last-child td { border-bottom: 0; }
 .progress-fill[data-step="1"] { transform: scaleX(0.34); }
 .progress-fill[data-step="2"] { transform: scaleX(0.67); }
 .progress-fill[data-step="3"] { transform: scaleX(1); }
+
+/* Профіль: форма даних і панель безпеки акаунта — окремі блоки з повітрям між ними. */
+.profile-form + .panel { margin-block-start: var(--space-6); }

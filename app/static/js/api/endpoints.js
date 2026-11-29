@@ -9,11 +9,15 @@ export const auth = {
   register: (data) => api('/auth/register', json('POST', data)),
   login: (data) => api('/auth/login', json('POST', data)),
   logout: () => api('/auth/logout', { method: 'POST' }),
+  logoutAll: () => api('/auth/logout-all', { method: 'POST' }),
+  /** Стан сесії без 401 для гостя; заодно оновлює CSRF-cookie. */
+  session: () => api('/auth/session'),
 };
 
 export const me = {
   get: () => api('/me'),
   update: (data) => api('/me', json('PUT', data)),
+  changePassword: (data) => api('/me/password', json('POST', data)),
 };
 
 export const lookups = {
@@ -33,6 +37,8 @@ export const activities = {
   update: (id, data) => api(`/activities/${encodeURIComponent(id)}`, json('PUT', data)),
   remove: (id) => api(`/activities/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   requestJoin: (id, message) => api(`/activities/${encodeURIComponent(id)}/requests`, json('POST', { message })),
+  /** Вихід учасника з плану (сам учасник) або виключення (організатор). */
+  removeParticipant: (id, userId) => api(`/activities/${encodeURIComponent(id)}/participants/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
 };
 
 export const requests = {

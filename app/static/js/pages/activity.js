@@ -1,7 +1,7 @@
 // Деталі плану (/explore?activity=ID).
-// Приватність (SEC-004, консервативна політика до погодження): склад учасників і точне місце показуємо
-// лише організатору й підтвердженим учасникам. УВАГА: це приховування в інтерфейсі, а не захист —
-// API поки віддає ці поля всім; зміна контракту описана в docs/security/CODEX_HANDOFF.md (H-01).
+// Приватність (H-01, SEC-004, затверджено): склад учасників, точне місце й координати сервер віддає лише
+// організатору й підтвердженим учасникам (`details_visible`). Інші бачать кількість, місто й район.
+// Учасник може відкликати заявку або вийти з плану; після виходу сервер одразу ховає приватні поля.
 import { h, icon, mount } from '../core/dom.js';
 import { getState } from '../core/store.js';
 import { activities as activitiesApi, requests as requestsApi } from '../api/endpoints.js';
@@ -76,14 +76,40 @@ function joinPanel(activity, reload) {
       h('p', { class: 'muted small' }, 'Немає акаунта? ', h('a', { href: `/welcome?auth=signup&next=${encodeURIComponent(here)}` }, 'Зареєструйся за хвилину')));
   }
   if (activity.my_request_status === 'accepted') {
+    const leave = h('button', { type: 'button', class: 'btn btn-ghost btn-block' }, icon('log-out'), 'Вийти з плану');
+    leave.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'Вийти з плану?', message: 'Ти втратиш доступ до чату й точного місця зустрічі. Повернутися можна лише новою заявкою, якщо організатор її прийме.', confirmLabel: 'Вийти', danger: true });
+      if (!ok) return;
+      try {
+        await withBusy(leave, () => activitiesApi.removeParticipant(activity.id, me.id));
+        toast('Ти вийшов(-ла) з плану');
+        reload();
+      } catch (error) { toastError(error.message); }
+    });
     return h('div', { class: 'stack' },
       h('p', { class: 'alert alert-info' }, icon('check'), h('div', {}, h('strong', {}, 'Ти в складі'), 'Деталі зустрічі обговорюйте в чаті плану.')),
-      h('a', { class: 'btn btn-primary btn-block', href: `/chats?activity_id=${activity.id}` }, icon('message-circle'), 'Відкрити чат'));
+      h('a', { class: 'btn btn-primary btn-block', href: `/chats?activity_id=${activity.id}` }, icon('message-circle'), 'Відкрити чат'),
+      started ? null : leave);
   }
   if (activity.my_request_status) {
     const st = requestStatus(activity.my_request_status);
-    return h('p', { class: 'alert alert-info' }, icon('info'), h('div', {}, h('strong', {}, `Твоя заявка: ${st.label.toLowerCase()}`),
-      activity.my_request_status === 'pending' ? 'Організатор отримав заявку. Рішення з’явиться в «Моїх планах».' : ''));
+    const pending = activity.my_request_status === 'pending';
+    const ended = ['left', 'removed'].includes(activity.my_request_status);
+    const info = h('p', { class: 'alert alert-info' }, icon('info'), h('div', {}, h('strong', {}, ended ? st.label : `Твоя заявка: ${st.label.toLowerCase()}`),
+      pending ? 'Організатор отримав заявку. Рішення з’явиться в «Моїх планах».' : '',
+      ended ? 'Точне місце й чат плану тобі більше не доступні.' : ''));
+    if (!pending || !activity.my_request_id || started) return info;
+    const withdraw = h('button', { type: 'button', class: 'btn btn-ghost btn-block' }, icon('x'), 'Відкликати заявку');
+    withdraw.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'Відкликати заявку?', message: 'Організатор більше не побачить її серед нових. Повторно подати заявку на цей план не вийде.', confirmLabel: 'Відкликати', danger: true });
+      if (!ok) return;
+      try {
+        await withBusy(withdraw, () => requestsApi.decide(activity.my_request_id, 'withdrawn'));
+        toast('Заявку відкликано');
+        reload();
+      } catch (error) { toastError(error.message); }
+    });
+    return h('div', { class: 'stack' }, info, withdraw);
   }
   if (started) return h('p', { class: 'alert alert-info' }, icon('clock'), h('div', {}, 'План уже почався, тож нові заявки не приймаються.'));
   if (activity.spots_left <= 0) return h('p', { class: 'alert alert-info' }, icon('lock'), h('div', {}, 'Усі місця вже зайняті.'));
@@ -142,7 +168,7 @@ export function renderActivity(container, id) {
             metaRow('clock', 'Час', `${formatTime(activity.starts_at)} за київським часом`),
             metaRow('map-pin', 'Місце', insider && activity.location ? `${activity.city} · ${activity.location}` : activity.city),
             metaRow('users', 'Учасники', `${count(activity.participant_count, ['учасник', 'учасники', 'учасників'])} з ${activity.max_participants}${spots ? ` · ${spots.toLowerCase()}` : ''}`)),
-          !insider && activity.location ? h('p', { class: 'muted small' }, icon('lock', 'icon icon-sm inline-icon'), 'Точне місце зустрічі бачать організатор і підтверджені учасники.') : null,
+          !insider ? h('p', { class: 'muted small' }, icon('lock', 'icon icon-sm inline-icon'), 'Точне місце зустрічі й імена учасників бачать організатор і підтверджені учасники.') : null,
           activity.description ? h('section', { class: 'stack', 'aria-labelledby': 'about-title' }, h('h2', { id: 'about-title', class: 'h3' }, 'Про план'), h('p', { class: 'activity-desc' }, activity.description)) : null,
           h('section', { class: 'stack', 'aria-labelledby': 'people-title' },
             h('h2', { id: 'people-title', class: 'h3' }, 'Хто йде'),
@@ -152,7 +178,7 @@ export function renderActivity(container, id) {
             insider
               ? h('ul', { class: 'people', role: 'list' }, participants.filter((p) => p.role !== 'host').map((p) => h('li', { class: 'person' },
                 h('span', { class: 'avatar avatar-sm', 'aria-hidden': 'true' }, initials(p.name)), h('span', {}, p.name))))
-              : h('p', { class: 'muted small' }, participants.length > 1 ? `Ще ${count(participants.length - 1, ['учасник', 'учасники', 'учасників'])}. Імена бачать лише учасники плану.` : 'Поки що приєднався лише організатор.'))),
+              : h('p', { class: 'muted small' }, activity.participant_count > 1 ? `Ще ${count(activity.participant_count - 1, ['учасник', 'учасники', 'учасників'])}. Імена бачать лише учасники плану.` : 'Поки що приєднався лише організатор.'))),
         h('aside', { class: 'activity-aside panel', 'aria-label': 'Дії' }, isHost ? hostActions(activity, load) : joinPanel(activity, load))));
   };
   load();

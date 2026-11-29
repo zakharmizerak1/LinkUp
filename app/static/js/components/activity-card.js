@@ -7,6 +7,8 @@ export const activityHref = (id) => `/explore?activity=${encodeURIComponent(id)}
 
 /** Чи може глядач бачити склад і точне місце (організатор або підтверджений учасник). Сервер має застосовувати те саме. */
 export function canSeeDetails(activity, me) {
+  // Сервер сам вирішує, кому віддати приватні поля (H-01); `details_visible` — його відповідь.
+  if (typeof activity.details_visible === 'boolean') return Boolean(me) && activity.details_visible;
   return Boolean(me && (activity.host?.id === me.id || activity.my_request_status === 'accepted'));
 }
 

@@ -3,7 +3,7 @@
 import { h, icon } from '../core/dom.js';
 import { setState } from '../core/store.js';
 import { auth as authApi } from '../api/endpoints.js';
-import { setToken, getOnboardingDraft, clearOnboardingDraft, saveCategoryPrefs } from '../core/session.js';
+import { markSignedIn, getOnboardingDraft, clearOnboardingDraft, saveCategoryPrefs } from '../core/session.js';
 import { safeNextPath } from '../core/url.js';
 import { navigate } from '../core/router.js';
 import { field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
@@ -27,7 +27,7 @@ function passwordField(options) {
 }
 
 export async function finishSignIn(data, next) {
-  setToken(data.token);
+  markSignedIn(true);
   setState({ me: data.user });
   navigate(safeNextPath(next, '/'), { replace: true });
 }

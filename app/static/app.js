@@ -4,10 +4,10 @@
 
 import { route, fallback, render, startRouter, navigate } from './js/core/router.js';
 import { setState, getState, subscribe } from './js/core/store.js';
-import { getToken, clearSession, migrateLegacyStorage } from './js/core/session.js';
+import { clearSession, markSignedIn, migrateLegacyStorage } from './js/core/session.js';
 import { applyTheme, getTheme } from './js/core/theme.js';
 import { h, icon } from './js/core/dom.js';
-import { auth, me, lookups } from './js/api/endpoints.js';
+import { auth, lookups } from './js/api/endpoints.js';
 import { renderHeader, renderBottomNav, renderFooter } from './js/components/layout.js';
 import { toast } from './js/components/toast.js';
 import { homePage } from './js/pages/home.js';
@@ -78,9 +78,12 @@ async function start() {
     const [categories, interests] = await Promise.all([lookups.categories(), lookups.interests()]);
     setState({ categories, interests });
   } catch { /* сторінки покажуть власну помилку з повтором */ }
-  if (getToken()) {
-    try { setState({ me: await me.get() }); } catch { clearSession(); }
-  }
+  try {
+    // Один запит без 401 для гостя: чи жива cookie-сесія, плюс свіжий CSRF-токен.
+    const session = await auth.session();
+    markSignedIn(session.authenticated);
+    setState({ me: session.user });
+  } catch { markSignedIn(false); }
   setState({ ready: true });
   await render();
 }

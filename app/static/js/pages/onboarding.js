@@ -5,7 +5,7 @@
 import { h, icon, mount, announce } from '../core/dom.js';
 import { getState, setState } from '../core/store.js';
 import { me as meApi, auth as authApi } from '../api/endpoints.js';
-import { getOnboardingDraft, saveOnboardingDraft, clearOnboardingDraft, saveCategoryPrefs, getCategoryPrefs, setToken } from '../core/session.js';
+import { getOnboardingDraft, saveOnboardingDraft, clearOnboardingDraft, saveCategoryPrefs, getCategoryPrefs, markSignedIn } from '../core/session.js';
 import { navigate } from '../core/router.js';
 import { chipGroup, checkedIds, field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
 import { toast } from '../components/toast.js';
@@ -116,7 +116,7 @@ export function renderOnboarding(container) {
         }));
         saveCategoryPrefs(draft.category_ids || []);
         clearOnboardingDraft();
-        setToken(data.token);
+        markSignedIn(true);
         setState({ me: data.user });
         toast('Акаунт створено. Ласкаво просимо!');
         navigate('/', { replace: true });
