@@ -1,11 +1,20 @@
 import os
 from datetime import datetime, timezone
-from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy import DateTime, TypeDecorator, create_engine, event, inspect, select, text
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./linkup.db")
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, connect_args=connect_args)
+def create_database_engine(url):
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    database_engine = create_engine(url, connect_args=connect_args, hide_parameters=True)
+    if database_engine.dialect.name == "sqlite":
+        @event.listens_for(database_engine, "connect")
+        def enable_foreign_keys(connection, _record):
+            connection.execute("PRAGMA foreign_keys=ON")
+    return database_engine
+
+
+engine = create_database_engine(DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 class Base(DeclarativeBase):
@@ -21,3 +30,72 @@ def get_db():
 def utc_now():
     """Naive UTC timestamp for SQLite DATETIME columns."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def prepare_sqlite(database_engine=engine):
+    """Keep the existing SQLite schema available for local use."""
+    from .models import Activity, Conversation
+
+    with database_engine.begin() as connection:
+        Base.metadata.create_all(connection)
+        user_columns = {column["name"] for column in inspect(connection).get_columns("users")}
+        if "role" not in user_columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'user'"))
+        if "token_version" not in user_columns:
+            connection.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
+
+        # Legacy SQLite files are upgraded additively; PostgreSQL uses Alembic.
+        columns = {
+            "activities": {
+                "district_id": "INTEGER REFERENCES districts(id) ON DELETE RESTRICT",
+                "budget": "NUMERIC(12,2)",
+                "latitude": "FLOAT",
+                "longitude": "FLOAT",
+                "age_min": "INTEGER",
+                "age_max": "INTEGER",
+                "activity_format": "VARCHAR(32)",
+                "photo_key": "TEXT",
+                "status": "VARCHAR(16) DEFAULT 'open' NOT NULL",
+                "closed_at": "DATETIME",
+            },
+            "join_requests": {
+                "resolved_at": "DATETIME",
+                "ended_at": "DATETIME",
+                "end_reason": "VARCHAR(16)",
+            },
+        }
+        for table, definitions in columns.items():
+            existing = {column["name"] for column in inspect(connection).get_columns(table)}
+            for name, definition in definitions.items():
+                if name not in existing:
+                    connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+    with Session(bind=database_engine) as session, session.begin():
+        missing = select(Activity.id).where(~Activity.conversation.has())
+        session.add_all(Conversation(activity_id=activity_id) for activity_id in session.scalars(missing))
+
+def naive_utc(value):
+    return value.astimezone(timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+def utc_isoformat(value):
+    return naive_utc(value).isoformat() + "Z"
+
+
+class UTCDateTime(TypeDecorator):
+    """Store UTC instants while keeping the existing naive UTC application values."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        return dialect.type_descriptor(DateTime(timezone=dialect.name == "postgresql"))
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        value = naive_utc(value)
+        return value.replace(tzinfo=timezone.utc) if dialect.name == "postgresql" else value
+
+    def process_result_value(self, value, dialect):
+        return naive_utc(value) if value is not None else None
