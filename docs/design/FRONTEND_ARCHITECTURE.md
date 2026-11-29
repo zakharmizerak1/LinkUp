@@ -202,3 +202,18 @@ Performance-оцінку Lighthouse не знімали: інструмент у
 
 - Сценарії Playwright із [BROWSER_TEST_PLAN.md](BROWSER_TEST_PLAN.md).
 - Модульні перевірки `format.js` і `toApiError` можна виконувати в браузері через Playwright, не додаючи Node-залежностей; потребу в Node-тестах оцінити окремо.
+
+## 7. Стан реалізації (29.11.2026)
+
+План міграції виконано для кроків 1–5: монолітний `app.js` замінено ES-модулями, `app.js` лишився точкою входу.
+
+| Шар | Файли |
+| --- | --- |
+| API | `js/api/client.js` (статуси, скасування, `credentials: 'same-origin'`, CSRF-заголовок), `errors.js` (422 у старому й новому форматі без `input`), `endpoints.js` (лише наявні маршрути) |
+| Ядро | `core/dom.js` (без `innerHTML`), `url.js` (`safeUrl`, `safeNextPath`), `format.js` (Europe/Kyiv, DST), `router.js`, `store.js`, `session.js`, `theme.js` |
+| Компоненти | `toast`, `dialog` (аркуш на мобільному), `form`, `states`, `activity-card`, `activity-form`, `layout` |
+| Сторінки | `home` (Landing/Home), `explore`, `activity`, `auth`, `onboarding`, `profile`, `my-activities`, `chats`, `admin`, `how`, `gate` |
+
+Тести: `tests/frontend/*.test.mjs` (Node без залежностей) і `tests/security/test_frontend_security.py` (заборонені DOM-приймачі, CSP-сумісність, MIME модулів, ліцензії). Після інтеграції з PostgreSQL-бекендом Codex frontend сумісний зі старим і новим форматом 422, часом із суфіксом `Z` і станами `withdrawn/closed/left/removed`.
+
+Обмеження: деталі плану живуть на `/explore?activity=ID`, доки backend не віддає `index.html` для `/activities/{id}` (CODEX_HANDOFF, «Додаткові потреби»); `/static/` без `Cache-Control` (H-12).
