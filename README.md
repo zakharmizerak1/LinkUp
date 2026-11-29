@@ -27,7 +27,7 @@ python seed.py
 uvicorn app.main:app --reload
 ```
 
-Відкрийте [http://127.0.0.1:8000](http://127.0.0.1:8000). Інтерактивна документація API: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+Відкрийте [http://127.0.0.1:8000](http://127.0.0.1:8000). HTTP-документація API доступна лише за `LINKUP_ENV=development` або `dev`. Поточні контракти наведено в [API_CONTRACTS.md](docs/API_CONTRACTS.md).
 
 Демо-профіль: `demo@linkup.local` / `demo12345`. SQLite-база `linkup.db` створюється в робочому каталозі. Для незалежного локального набору даних задай інший SQLite-файл через `DATABASE_URL`.
 

@@ -32,6 +32,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://linkup_app@db:5432/linkup
       PGPASSWORD: "${LINKUP_DB_APP_PASSWORD:?Set LINKUP_DB_APP_PASSWORD}"
+      LINKUP_ENV: "${LINKUP_ENV:-}"
       LINKUP_SECRET: "${LINKUP_SECRET:?Set LINKUP_SECRET}"
     ports:
       - "127.0.0.1:${LINKUP_PORT:-8000}:8000"

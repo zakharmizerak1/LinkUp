@@ -121,7 +121,6 @@ def test_whitespace_only_required_fields_are_rejected(client, field):
     assert response.status_code == 422
 
 
-@vuln("SEC-016", "search text has no length limit")
 def test_search_query_length_is_bounded(client):
     assert client.get("/api/activities", params={"q": "a" * 5000}).status_code == 422
 
