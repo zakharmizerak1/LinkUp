@@ -96,7 +96,7 @@ function toApiError(status, data) {
 }
 ```
 
-- Поки AUTH-01 не погоджено, клієнт додає заголовок `Authorization` з `sessionStorage`; після переходу на cookie цей рядок видаляється, і більше нічого міняти не треба.
+- Сесія — HttpOnly cookie (H-05, 29.11.2026): клієнт не бачить і не зберігає токен, лише прапорець `isSignedIn()` у пам’яті. Стан на старті — `GET /api/auth/session` (без 401 для гостя). Для змінювальних запитів `api/client.js` додає `X-CSRF-Token` із cookie `linkup_csrf` / `__Host-linkup_csrf` і один раз повторює запит після `403 csrf_token`.
 - 401 на захищеній дії → подія `auth:required` → діалог входу; введений текст зберігається.
 - Кожен список скасовує попередній запит через `AbortController` (фільтри, пошук).
 - `endpoints.js` містить лише 21 наявний маршрут. Нових кінцевих точок не вигадувати; потрібне — оформлювати запитом до Codex (див. [SECURITY_BACKLOG.md](../security/SECURITY_BACKLOG.md#запити-до-codex)).

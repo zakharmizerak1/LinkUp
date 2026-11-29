@@ -1,34 +1,30 @@
 # Передача робіт Codex від Claude Code
 
-Оновлено 29.11.2026 після інтеграції `main` (44643ca) у `claude/design-security`. Зворотний бік — [CLAUDE_HANDOFF.md](../CLAUDE_HANDOFF.md). Повний перелік знахідок — [SECURITY_BACKLOG.md](SECURITY_BACKLOG.md).
+Оновлено 29.11.2026: етап Security & Authentication Hardening на базі `main` 76edfb7 (H-01, H-05, H-06, H-10 реалізовано Claude Code). Зворотний бік — [CLAUDE_HANDOFF.md](../CLAUDE_HANDOFF.md). Повний перелік знахідок — [SECURITY_BACKLOG.md](SECURITY_BACKLOG.md).
 
-Перевірено на ізольованих SQLite та PostgreSQL 17 (Compose-проєкт `linkup-claude`, порт 8767): Python — SQLite 217 passed / 14 skipped / 7 xfailed, PostgreSQL 230 passed / 1 skipped / 7 xfailed; Node — 18 passed. Браузерний сценарій нового frontend на PostgreSQL пройдено (реєстрація, 422, створення плану в день переходу на літній час, заявка, прийняття, чат).
+Перевірено на ізольованих SQLite та PostgreSQL 17 (Compose-проєкт `linkup-claude`, порт 8767): Python — SQLite 271 passed / 15 skipped / 3 xfailed, PostgreSQL 285 passed / 1 skipped / 3 xfailed (зняті xfail: SEC-004, SEC-009, SEC-010 ×2; лишились SEC-005, SEC-007, SEC-016); Node — 25 passed. Playwright на PostgreSQL: реєстрація, вхід, вихід, сесії на двох пристроях, CSRF, створення плану, заявка й відкликання, прийняття, вихід з плану, приватність для гостя, стороннього, заявника, учасника, організатора й адміністратора — [BROWSER_TEST_PLAN](../design/BROWSER_TEST_PLAN.md).
 
 ## Зведення
 
 | ID | Тема | Знахідки | Відповідальний | Статус |
 | --- | --- | --- | --- | --- |
-| H-01 | Гостьова видимість складу й місця зустрічі | SEC-004 | Codex (API), Claude Code (UI) | Потребує погодження політики; UI вже приховує |
+| H-01 | Гостьова видимість складу й місця зустрічі | SEC-004 | Claude Code | Виконано й перевірено |
 | H-02 | Часові зони | SEC-017 | Codex, Claude Code | Виконано й перевірено |
 | H-03 | Контроль зовнішніх ключів | SEC-019 | Codex | Виконано й перевірено |
 | H-04 | Конкурентні транзакції | SEC-001 | Codex | Виконано й перевірено |
-| H-05 | Серверні сесії | SEC-003, SEC-026 | Codex, Claude Code | Потребує погодження; frontend готовий |
-| H-06 | CSRF | SEC-003 | Codex | Разом із H-05 |
+| H-05 | Серверні сесії | SEC-003 | Claude Code | Виконано й перевірено (блокування акаунта — з етапом 10) |
+| H-06 | CSRF | SEC-003 | Claude Code | Виконано й перевірено |
 | H-07 | Серверна валідація | SEC-013, SEC-016 | Codex | Частково: порожні значення виправлено, довжина `q`/LIKE — відкрито |
 | H-08 | Пагінація | SEC-011 | Codex, Claude Code | Відкрито (є лише в адмін-списках) |
 | H-09 | Формат помилок | SEC-012 | Codex | Виконано; бажане уточнення повідомлень |
-| H-10 | Обмеження частоти | SEC-009, SEC-010 | Codex | Потребує погодження значень |
+| H-10 | Обмеження частоти | SEC-009, SEC-010 | Claude Code | Виконано й перевірено |
 | H-11 | Журнал адміністративних дій | SEC-002 | Codex | Частково: запис є, причини немає |
 | H-12 | Кешування статичних файлів | SEC-029 | Codex | Відкрито |
 | H-13 | Документація API поза dev | SEC-014 | Codex | Відкрито |
 
-## H-01 · Гостьова видимість (SEC-004)
+## H-01 · Гостьова видимість (SEC-004) — виконано
 
-- **Проблема.** `GET /api/activities` і `/api/activities/{id}` віддають гостям і стороннім імена учасників та довільний `location`. Новий frontend ховає їх, але це не захист.
-- **Зміна.** Консервативна політика (рекомендована, активувати після погодження власником): гість і користувач без участі отримують `participant_count`, місто чи район, категорію й час; у `participants` — лише організатор; `location`, `latitude`, `longitude` — лише організатору й учасникам зі станом `accepted`.
-- **Залежності.** Погодження політики видимості (Q05, FR-030).
-- **API.** Окрема проєкція відповіді для привілейованого й публічного читача; у публічній відповіді `location` — `null` або відсутнє. Frontend уже обробляє обидва варіанти.
-- **Приймання.** xfail `test_anonymous_visitor_does_not_see_participants` проходить; новий тест: сторонній користувач не бачить `location`, організатор і учасник бачать.
+Затверджена політика й реалізація: [SECURITY_REQUIREMENTS §4](SECURITY_REQUIREMENTS.md#4-приватні-дані). `activity_dict()` визначає привілейованого читача (організатор або активний `accepted`) і для решти віддає `location`, `latitude`, `longitude` = `null` та лише організатора в `participants`. Нові поля відповіді: `details_visible`, `my_request_id` (ID власної заявки читача). `q` більше не шукає по `location`. Тести: `tests/security/test_privacy.py` (гість, сторонній, заявник, відхилений, учасник, організатор, адміністратор, вихід і виключення, `/api/my/requests`, `/api/chats`, адмін-список, пошук).
 
 ## H-02 · Часові зони (SEC-017) — виконано
 
@@ -42,25 +38,15 @@ SQLite: `PRAGMA foreign_keys=ON` на кожному з’єднанні. Postgr
 
 `lock_activity()` перед змінами складу й місткості; тест Codex `test_competing_requests_cannot_exceed_capacity` проходить на PostgreSQL.
 
-## H-05 · Серверні сесії
+## H-05 · Серверні сесії — виконано
 
-- **Проблема.** Bearer-токен у `sessionStorage` доступний JS; вихід відкликає всі сесії акаунта.
-- **Зміна.** Активувати підготовлену таблицю `sessions`:
-  - ідентифікатор `secrets.token_urlsafe(32)`, у БД — лише SHA-256;
-  - `created_at`, `last_seen_at`, `expires_at` (12 год абсолютно, 2 год бездіяльності), `revoked_at`;
-  - новий ідентифікатор після входу (ротація), відкликання поточної сесії при виході, окрема дія «вийти з усіх пристроїв»;
-  - cookie `__Host-linkup_session; HttpOnly; Path=/; SameSite=Lax` і `Secure` у production через HTTPS. Локально на `http://127.0.0.1` — без `Secure` і без префікса `__Host-`, перемикання через `LINKUP_ENV`;
-  - `SameSite=Lax` обрано тому, що посилання з пошти чи месенджера відкривають сайт із сесією, а міжсайтові POST cookie не несуть.
-- **Залежності.** Погодження AUTH; H-06. Нова таблиця не потрібна — `sessions` вже є.
-- **API.** `POST /api/auth/login` і `/register` ставлять cookie (токен у тілі прибрати після перехідного періоду); `POST /api/auth/logout` — лише поточна сесія; `POST /api/auth/logout-all`; P1 — `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}`.
-- **Frontend.** `api/client.js` уже надсилає `credentials: 'same-origin'`; після переходу видалити `authHeader()` у `core/session.js`.
-- **Приймання.** Cookie має атрибути вище; `document.cookie` і сховища не містять токена; відкликана чи прострочена сесія → 401; вихід не впливає на інші сесії; зміна пароля й блокування акаунта відкликають усі сесії.
+Реалізація: `app/security.py`, ендпоїнти в `app/main.py`. Опис і відхилення від AUTH-01 (ковзний `expires_at` замість `last_seen_at`) — [SECURITY_REQUIREMENTS §1](SECURITY_REQUIREMENTS.md#стан-реалізації-29112026-appsecuritypy). Схема БД `sessions` не змінювалась. `users.token_version` більше не використовується для автентифікації (лише інкрементується при зміні пароля); колонку можна прибрати окремою міграцією Codex.
 
-## H-06 · CSRF
+Відкрито для Codex: AUTH-12 (стан акаунта `blocked/closed` → відкликати сесії й перевіряти на кожному запиті) разом з етапом 10; P1 `GET /api/me/sessions`, `DELETE /api/me/sessions/{id}`.
 
-- **Зміна.** Для `POST/PUT/PATCH/DELETE` із cookie-сесією: перевірка `Origin` (або `Referer`) на рівність власному джерелу та double-submit cookie `linkup_csrf` (без `HttpOnly`) із заголовком `X-CSRF-Token`, порівняння через `hmac.compare_digest`.
-- **Frontend.** Уже читає `linkup_csrf` і додає `X-CSRF-Token` (`api/client.js`).
-- **Приймання.** Запит без коректного `Origin` або токена → 403; GET не змінює стан.
+## H-06 · CSRF — виконано
+
+`Origin`/`Referer` + double-submit токен, HMAC-прив’язаний до сесії, для всіх змінювальних `/api/` запитів, зокрема входу, реєстрації й виходу. Bearer-клієнти звільнені. **Для deployment (Codex):** за reverse proxy задати `LINKUP_ALLOWED_ORIGINS=https://<домен>` і `LINKUP_ENV=production` (cookie `__Host-…; Secure`). Тести: `tests/security/test_sessions_csrf.py`.
 
 ## H-07 · Серверна валідація
 
@@ -82,26 +68,9 @@ SQLite: `PRAGMA foreign_keys=ON` на кожному з’єднанні. Postgr
 
 422 повертає `detail` і `fields` без `input`; frontend показує помилку біля поля. Бажане уточнення: конкретніші українські повідомлення з `ctx` («Мінімум 10 символів» замість «Значення закоротке») — frontend покаже їх без змін коду.
 
-## H-10 · Обмеження частоти (SEC-009, SEC-010)
+## H-10 · Обмеження частоти — виконано
 
-- **Проблема.** Ліміт лише за IP і в пам’яті процесу; чужі невдалі спроби з тієї ж мережі блокують вхід іншої людини; повідомлення, заявки й активності не обмежені.
-- **Зміна.** Таблиця `rate_limit_hits(bucket, key_hash, window_start, count)` або Redis; ключ — хеш, а не сирий email чи IP. Значення задаються змінними середовища.
-
-| Дія | Ключ | Стартовий ліміт | Обґрунтування |
-| --- | --- | --- | --- |
-| Вхід | email | 5 за 15 хв, далі зростаюча затримка, а не блокування | Сторонній не може надовго закрити чужий акаунт |
-| Вхід | IP | 30 за 15 хв | Спільна мережа (гуртожиток, кафе) не страждає через одну людину |
-| Реєстрація | IP | 5 за годину | Масове створення акаунтів |
-| Відновлення пароля, підтвердження email | email; IP | 3 за годину; 10 за годину | Спам листами; відповідь однакова для будь-якої адреси |
-| Повідомлення | користувач | 20 за хвилину, 300 на добу | Живе листування без флуду |
-| Запит у друзі | користувач | 20 на добу; повтор тій самій людині через 7 днів | Небажані контакти |
-| Заявка на участь | користувач | 20 на добу | Масові заявки |
-| Створення активності | користувач | 5 на добу | Засмічення каталогу |
-| Завантаження фото | користувач | 20 на добу | Навантаження на сховище |
-| Скарга | користувач | 10 на добу | Зловживання скаргами |
-
-- **API.** 429 із `Retry-After` у секундах; frontend уже показує «спробуй ще раз через N хв».
-- **Приймання.** xfail `test_rate_limit_does_not_lock_out_other_accounts`, `test_chat_messages_are_rate_limited`, `test_activity_creation_is_rate_limited` проходять; ліміт спільний для всіх воркерів.
+Таблиця `rate_limit_hits`, міграція `0004_claude_rate_limits` (після `0003_activity_sql`). Значення, ключі й обґрунтування — [SECURITY_REQUIREMENTS §7](SECURITY_REQUIREMENTS.md#7-обмеження-частоти). Перевизначення: `LINKUP_RATE_<NAME>=кількість/секунди`. **Для deployment (Codex):** не вмикати `--forwarded-allow-ips=*`; якщо потрібен реальний IP клієнта за proxy — вказати лише адресу proxy. Без цього всі клієнти за proxy ділитимуть ліміти за IP (безпечно, але суворіше).
 
 ## H-11 · Журнал адміністративних дій (SEC-002)
 
@@ -123,4 +92,33 @@ SQLite: `PRAGMA foreign_keys=ON` на кожному з’єднанні. Postgr
 ## Додаткові потреби frontend
 
 - Адреси для глибоких посилань: деталі плану зараз відкриваються як `/explore?activity=ID`, бо `frontend_page()` пропускає лише фіксований список шляхів. Бажано додати `/activities/{id}` (віддає `index.html`) — тоді frontend перейде на нові адреси без змін API.
-- Відкликання заявки (`withdrawn`) і вихід учасника вже є в API; кнопки в UI буде додано наступним етапом frontend.
+- Відкликання заявки й вихід з плану додано в UI (сторінка плану).
+
+## Інтеграція етапу Security & Authentication Hardening
+
+### Зміни API-контракту
+
+| Маршрут | Зміна |
+| --- | --- |
+| `POST /api/auth/register`, `/login` | Відповідь `{"user": …}` без `token`. Ставлять cookie сесії й нову CSRF-cookie. Потрібні `Origin` і `X-CSRF-Token` |
+| `POST /api/auth/logout` | Відкликає лише поточну сесію, стирає cookie |
+| `POST /api/auth/logout-all` | Нове: відкликає всі сесії користувача |
+| `GET /api/auth/session` | Нове: `{"authenticated", "user"}` без 401, оновлює CSRF-cookie |
+| `POST /api/me/password` | Нове: `{"current_password", "new_password"}`; 400 — неправильний поточний; відкликає всі сесії, cookie-клієнт отримує нову |
+| Усі змінювальні `/api/` | 403 `{"detail", "code": "csrf_origin" \| "csrf_token"}` без коректного CSRF (крім Bearer); 429 + `Retry-After` за лімітами |
+| Відповіді з активністю | Приватні поля `null` для непривілейованого читача; нові `details_visible`, `my_request_id` |
+| `GET /api/activities?q=` | Не шукає по `location` |
+
+`docs/API_CONTRACTS.md` (файл Codex) не змінювався: прошу Codex перенести таблицю вище під час інтеграції.
+
+### Потенційні конфлікти з паралельною роботою Codex
+
+| Файл | Що змінено тут | Ризик |
+| --- | --- | --- |
+| `app/main.py` | Імпорти (`Header` прибрано, `Response`, `security`), CSRF-middleware, `current_user`/`optional_user`, auth-ендпоїнти, `activity_dict`, сигнатура `list_activities` (`request`, `viewer`), рядок `if q:` без `location`, виклики `security.enforce(...)` на початку змінювальних ендпоїнтів | Високий для `list_activities` (H-07 екранування LIKE, H-08 пагінація) і `activity_dict` (SQL-оптимізація). При злитті зберегти: проєкцію приватних полів, відсутність `location` у `q`, `optional_user` замість заголовка |
+| `app/models.py` | Нова таблиця `rate_limit_hits` у кінці файлу | Низький |
+| `migrations/versions/0004_claude_rate_limits.py` | `down_revision = "0003_activity_sql"` | Якщо Codex додає ревізію після 0003 — у тієї, що зливається другою, перевести `down_revision` на іншу, щоб лишилась одна голова (`alembic heads`) |
+| `tests/test_api.py` | Фікстура: `browser_like(c)`, без `_attempts`; токен з cookie через `tests/browser.py::session_token` | Середній, якщо Codex змінює фікстуру. Нові тести Codex мають брати токен через `session_token(client, response)` |
+| `app/main.py::frontend_page` | Не змінювався | Пряма адреса `/activities/{id}` — за Codex |
+
+Модуль `app/main.py::_attempts` видалено; тести, що його очищали, мають використовувати `security.reset_rate_limits(db)`.
