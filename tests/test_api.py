@@ -9,6 +9,7 @@ from app.database import Base, get_db
 from app.main import app
 import app.main as main
 from app.models import Category, Interest
+from tests.browser import browser_like, session_token
 
 def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -22,7 +23,6 @@ def client(request, monkeypatch):
         command.upgrade(request.getfixturevalue("alembic_config"), "head")
     TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     monkeypatch.setattr(main, "prepare_sqlite", lambda: None)
-    monkeypatch.setattr(main, "_attempts", {})
     def override_db():
         db=TestingSession()
         try: yield db
@@ -32,6 +32,7 @@ def client(request, monkeypatch):
         db.add_all([Category(name="Спорт"),Category(name="Кіно"),Interest(name="Футбол")]);db.commit()
     with TestClient(app) as c:
         c.testing_session=TestingSession
+        browser_like(c)
         yield c
     app.dependency_overrides.clear()
     if request.param == "sqlite":
@@ -40,7 +41,7 @@ def client(request, monkeypatch):
 def register(client,email,name):
     response=client.post("/api/auth/register",json={"name":name,"email":email,"password":"password123","city":"Львів"})
     assert response.status_code==201
-    return response.json()["token"]
+    return session_token(client,response)
 
 def auth(token): return {"Authorization":f"Bearer {token}"}
 
@@ -65,12 +66,12 @@ def test_registration_login_and_profile(client):
 def test_admin_access_and_logout_revokes_token(client):
     response=client.post("/api/auth/register",json={"name":"Адмін","email":"admin@example.com","password":"password123","city":"Львів","role":"admin"})
     assert response.status_code==201 and response.json()["user"]["role"]=="user"
-    token=response.json()["token"]
+    token=session_token(client,response)
     assert client.get("/api/admin/overview",headers=auth(token)).status_code==403
     with client.testing_session() as db:
         from app.models import User
         admin=db.scalar(select(User).where(User.email=="admin@example.com"));admin.role="admin";db.commit()
-    admin_token=client.post("/api/auth/login",json={"email":"admin@example.com","password":"password123"}).json()["token"]
+    admin_token=session_token(client,client.post("/api/auth/login",json={"email":"admin@example.com","password":"password123"}))
     assert client.get("/api/admin/overview",headers=auth(admin_token)).status_code==200
     assert client.get("/api/admin/users",headers=auth(admin_token)).json()[0]["role"]=="admin"
     category=client.get("/api/categories").json()[0]["id"]
@@ -80,12 +81,10 @@ def test_admin_access_and_logout_revokes_token(client):
     assert client.get("/api/me",headers=auth(admin_token)).status_code==401
 
 def test_auth_attempt_limit_and_password_minimum(client):
-    main._attempts.clear()
     assert client.post("/api/auth/register",json={"name":"Короткий","email":"short@example.com","password":"tiny"}).status_code==422
     for _ in range(8):
         assert client.post("/api/auth/login",json={"email":"nobody@example.com","password":"wrong"}).status_code==401
     assert client.post("/api/auth/login",json={"email":"nobody@example.com","password":"wrong"}).status_code==429
-    main._attempts.clear()
 
 def test_search_create_join_and_accept(client):
     host=register(client,"host@example.com","Автор")

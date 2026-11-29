@@ -1,10 +1,9 @@
-import base64, hashlib, hmac, json, os, re, secrets
+import base64, hashlib, hmac, os, re, secrets
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Optional
-from fastapi import FastAPI, Depends, HTTPException, Header, Query, Request
+from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -16,6 +15,7 @@ from sqlalchemy.orm import Session, joinedload
 from .database import engine, get_db, naive_utc, prepare_sqlite, utc_isoformat, utc_now
 from .participation import active_participation, finish_activity, lock_activity, participant_count, require_open, resolve_request
 from .models import User, Category, Interest, Activity, JoinRequest, Conversation, Message, districts, moderation_actions, user_profiles
+from . import security
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -49,6 +49,19 @@ async def validation_error(request: Request, error: RequestValidationError):
 
 
 @app.middleware("http")
+async def csrf_protection(request: Request, call_next):
+    reason = security.csrf_failure(request)
+    if reason:
+        return JSONResponse(status_code=403, content={"detail": "Запит відхилено захистом від CSRF. Онови сторінку й спробуй ще раз.", "code": f"csrf_{reason}"})
+    response = await call_next(request)
+    # Seed (or repair) the double-submit cookie so login, registration and every form have one.
+    session_token = request.cookies.get(security.SESSION_COOKIE)
+    if "set-cookie" not in response.headers and not security.csrf_valid_for(request.cookies.get(security.CSRF_COOKIE), session_token):
+        security.set_csrf_cookie(response, session_token)
+    return response
+
+
+@app.middleware("http")
 async def security_headers(request:Request,call_next):
     response=await call_next(request)
     response.headers["X-Content-Type-Options"]="nosniff"
@@ -71,7 +84,8 @@ def load_secret():
     except OSError: pass
     return value
 SECRET = load_secret()
-_attempts: dict[str,list[float]]={}
+# Verifying against a fixed dummy hash keeps unknown-email logins as slow as wrong passwords (SEC-006).
+_DUMMY_HASH = "pbkdf2_sha256$310000$" + base64.urlsafe_b64encode(b"\0" * 48).decode()
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
@@ -90,29 +104,17 @@ def verify_password(password: str, stored: str) -> bool:
     except Exception:
         return False
 
-def token_for(user: User) -> str:
-    payload = base64.urlsafe_b64encode(json.dumps({"sub": user.id, "ver":user.token_version, "exp": int((datetime.now(timezone.utc)+timedelta(hours=12)).timestamp())}).encode()).decode().rstrip("=")
-    sig = hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
-    return payload + "." + sig
+def current_auth(request: Request, db: Session = Depends(get_db)) -> security.Auth:
+    auth = security.resolve_session(request, db)
+    if not auth: raise HTTPException(401,"Потрібна авторизація або сесія завершилась")
+    return auth
 
-def user_from_header(authorization: Optional[str], db: Session) -> Optional[User]:
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
-    try:
-        payload, signature = authorization[7:].split(".")
-        expected = hmac.new(SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()
-        data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-        if not hmac.compare_digest(signature, expected) or data["exp"] < int(datetime.now(timezone.utc).timestamp()): raise ValueError()
-        user = db.get(User, int(data["sub"]))
-        if not user or data.get("ver")!=user.token_version: raise ValueError()
-        return user
-    except Exception:
-        return None
+def current_user(auth: security.Auth = Depends(current_auth)) -> User:
+    return auth.user
 
-def current_user(authorization: Optional[str] = Header(default=None), db: Session = Depends(get_db)) -> User:
-    user=user_from_header(authorization,db)
-    if not user: raise HTTPException(401,"Потрібна авторизація або токен недійсний")
-    return user
+def optional_user(request: Request, db: Session = Depends(get_db)) -> User | None:
+    auth = security.resolve_session(request, db)
+    return auth.user if auth else None
 
 def admin_user(user:User=Depends(current_user)) -> User:
     if user.role!="admin": raise HTTPException(403,"Доступ лише для адміністратора")
@@ -139,6 +141,9 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: str = Field(min_length=5,max_length=255)
     password: str = Field(min_length=1,max_length=128)
+class PasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
 class ProfileIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
     city: str = Field(default="", max_length=100)
@@ -178,17 +183,27 @@ def user_dict(u: User):
     return {"id":u.id,"name":u.name,"email":u.email,"city":u.city,"bio":u.bio,"role":u.role,"interests":[{"id":i.id,"name":i.name} for i in u.interests]}
 
 def activity_dict(a: Activity, db: Session, viewer_id: int | None = None, full=False):
+    """Project an activity for one reader (H-01, SEC-004).
+
+    Only the host and currently accepted participants see participant names, the exact `location`
+    and coordinates. Everyone else gets the count, city, district and time. Leaving or being removed
+    ends `active_participation()`, so access stops on the next request.
+    """
     accepted = participant_count(db, a.id) - 1
     mine = db.scalar(select(JoinRequest).where(JoinRequest.activity_id==a.id, JoinRequest.user_id==viewer_id)) if viewer_id else None
-    result = {"id":a.id,"title":a.title,"description":a.description,"category":{"id":a.category.id,"name":a.category.name},"city":a.city,"location":a.location,"starts_at":utc_isoformat(a.starts_at),"max_participants":a.max_participants,"participant_count":accepted+1,"spots_left":max(0,a.max_participants-accepted-1),"host":{"id":a.host.id,"name":a.host.name,"city":a.host.city},"my_request_status":mine.effective_status if mine else None}
+    privileged = viewer_id is not None and (viewer_id == a.host_id or (
+        mine is not None and mine.status == "accepted" and mine.ended_at is None))
+    result = {"id":a.id,"title":a.title,"description":a.description,"category":{"id":a.category.id,"name":a.category.name},"city":a.city,"location":a.location if privileged else None,"starts_at":utc_isoformat(a.starts_at),"max_participants":a.max_participants,"participant_count":accepted+1,"spots_left":max(0,a.max_participants-accepted-1),"host":{"id":a.host.id,"name":a.host.name,"city":a.host.city},"my_request_status":mine.effective_status if mine else None,"my_request_id":mine.id if mine else None}
     result.update(status=a.status, district_id=a.district_id,
                   budget=float(a.budget) if a.budget is not None else None,
-                  latitude=a.latitude, longitude=a.longitude,
-                  age_min=a.age_min, age_max=a.age_max, activity_format=a.activity_format)
+                  latitude=a.latitude if privileged else None, longitude=a.longitude if privileged else None,
+                  age_min=a.age_min, age_max=a.age_max, activity_format=a.activity_format,
+                  details_visible=privileged)
     result["participants"]=[{"id":a.host.id,"name":a.host.name,"city":a.host.city,"role":"host"}]
-    accepted_requests=db.scalars(select(JoinRequest).options(joinedload(JoinRequest.user)).where(JoinRequest.activity_id==a.id,active_participation()).order_by(JoinRequest.created_at)).all()
-    result["participants"] += [{"id":r.user.id,"name":r.user.name,"city":r.user.city,"role":"participant"} for r in accepted_requests]
-    if full:
+    if privileged:
+        accepted_requests=db.scalars(select(JoinRequest).options(joinedload(JoinRequest.user)).where(JoinRequest.activity_id==a.id,active_participation()).order_by(JoinRequest.created_at)).all()
+        result["participants"] += [{"id":r.user.id,"name":r.user.name,"city":r.user.city,"role":"participant"} for r in accepted_requests]
+    if full and viewer_id == a.host_id:
         requests = db.scalars(select(JoinRequest).options(joinedload(JoinRequest.user)).where(JoinRequest.activity_id==a.id).order_by(JoinRequest.created_at)).all()
         result["requests"]=[{"id":r.id,"status":r.effective_status,"message":r.message,"user":{"id":r.user.id,"name":r.user.name,"city":r.user.city}} for r in requests]
     return result
@@ -196,15 +211,32 @@ def activity_dict(a: Activity, db: Session, viewer_id: int | None = None, full=F
 @app.get("/api/health")
 def health(): return {"status":"ok"}
 
-def rate_limit(request: Request, action: str, limit=8, window=300):
-    now=datetime.now(timezone.utc).timestamp(); key=f"{request.client.host if request.client else 'unknown'}:{action}"
-    attempts=[stamp for stamp in _attempts.get(key,[]) if now-stamp<window]
-    if len(attempts)>=limit: raise HTTPException(429,"Забагато спроб. Спробуй ще раз за кілька хвилин.")
-    attempts.append(now); _attempts[key]=attempts
+def start_session(response: Response, request: Request, db: Session, user: User) -> None:
+    """Rotate: revoke whatever session the browser presented, then issue a fresh one (no fixation)."""
+    presented = request.cookies.get(security.SESSION_COOKIE)
+    if presented:
+        security.revoke_session(db, security.token_digest(presented))
+    token = security.create_session(db, user)
+    security.prune_sessions(db)
+    db.commit()
+    security.set_session_cookie(response, token)
+    security.set_csrf_cookie(response, token)
+
+
+@app.get("/api/auth/session")
+def auth_session(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Boot probe for the browser: never 401, refreshes the CSRF cookie for the current session."""
+    auth = security.resolve_session(request, db)
+    session_token = request.cookies.get(security.SESSION_COOKIE) if auth and auth.via_cookie else None
+    if request.cookies.get(security.SESSION_COOKIE) and not auth:
+        security.clear_session_cookie(response)
+    security.set_csrf_cookie(response, session_token)
+    return {"authenticated": bool(auth), "user": user_dict(auth.user) if auth else None}
+
 
 @app.post("/api/auth/register", status_code=201)
-def register(data: RegisterIn, request: Request, db: Session=Depends(get_db)):
-    rate_limit(request,"register")
+def register(data: RegisterIn, request: Request, response: Response, db: Session=Depends(get_db)):
+    security.enforce(db, "register_ip", security.client_ip(request))
     email=data.email.strip().lower()
     if db.scalar(select(User).where(User.email==email)): raise HTTPException(409,"Ця електронна адреса вже зареєстрована")
     user=User(name=data.name.strip(),email=email,password_hash=hash_password(data.password),city=data.city.strip())
@@ -222,24 +254,65 @@ def register(data: RegisterIn, request: Request, db: Session=Depends(get_db)):
             raise HTTPException(409, "Ця електронна адреса вже зареєстрована")
         raise
     db.refresh(user)
-    return {"token":token_for(user),"user":user_dict(user)}
+    start_session(response, request, db, user)
+    return {"user":user_dict(user)}
 
 @app.post("/api/auth/login")
-def login(data: LoginIn, request: Request, db: Session=Depends(get_db)):
-    rate_limit(request,"login")
-    user=db.scalar(select(User).where(User.email==data.email.strip().lower()))
-    if not user or not verify_password(data.password,user.password_hash): raise HTTPException(401,"Неправильний email або пароль")
-    return {"token":token_for(user),"user":user_dict(user)}
+def login(data: LoginIn, request: Request, response: Response, db: Session=Depends(get_db)):
+    email = data.email.strip().lower()
+    ip = security.client_ip(request)
+    # Count first (atomic, shared by all workers), forgive on success. The per-pair bucket stops
+    # guessing from one place; a stranger cannot lock the owner out from a different address.
+    buckets = (("login_ip", ip), ("login_pair", f"{email}|{ip}"), ("login_email", email))
+    for bucket, key in buckets:
+        security.enforce(db, bucket, key)
+    user=db.scalar(select(User).where(User.email==email))
+    valid = verify_password(data.password, user.password_hash if user else _DUMMY_HASH) and user is not None
+    if not valid: raise HTTPException(401,"Неправильний email або пароль")
+    for bucket, key in buckets:
+        security.forgive(db, bucket, key)
+    start_session(response, request, db, user)
+    return {"user":user_dict(user)}
 
 @app.post("/api/auth/logout")
-def logout(user:User=Depends(current_user),db:Session=Depends(get_db)):
-    user.token_version+=1;db.commit();return {"status":"ok"}
+def logout(request: Request, response: Response, auth: security.Auth = Depends(current_auth), db: Session = Depends(get_db)):
+    security.revoke_session(db, auth.digest)
+    db.commit()
+    security.clear_session_cookie(response)
+    security.set_csrf_cookie(response, None)
+    return {"status":"ok"}
+
+@app.post("/api/auth/logout-all")
+def logout_all(response: Response, auth: security.Auth = Depends(current_auth), db: Session = Depends(get_db)):
+    security.revoke_user_sessions(db, auth.user.id)
+    db.commit()
+    security.clear_session_cookie(response)
+    security.set_csrf_cookie(response, None)
+    return {"status":"ok"}
+
+@app.post("/api/me/password")
+def change_password(data: PasswordIn, request: Request, response: Response, auth: security.Auth = Depends(current_auth), db: Session = Depends(get_db)):
+    user = auth.user
+    security.enforce(db, "password_user", str(user.id))
+    if not verify_password(data.current_password, user.password_hash):
+        raise HTTPException(400, "Поточний пароль неправильний")
+    if data.new_password == data.current_password:
+        raise HTTPException(422, "Новий пароль має відрізнятися від поточного")
+    user.password_hash = hash_password(data.new_password)
+    user.token_version += 1
+    # Every earlier session dies, including this one; the caller continues on a fresh session.
+    security.revoke_user_sessions(db, user.id)
+    db.commit()
+    if auth.via_cookie:
+        start_session(response, request, db, user)
+    return {"status":"ok"}
 
 @app.get("/api/me")
 def me(user: User=Depends(current_user)): return user_dict(user)
 
 @app.put("/api/me")
 def update_me(data: ProfileIn, user: User=Depends(current_user), db: Session=Depends(get_db)):
+    security.enforce(db, "profile_update_hour", str(user.id))
     user.name=data.name.strip(); user.city=data.city.strip(); user.bio=data.bio.strip()
     interests=db.scalars(select(Interest).where(Interest.id.in_(data.interest_ids))).all() if data.interest_ids else []
     if len(interests)!=len(set(data.interest_ids)): raise HTTPException(400,"Один або кілька інтересів не знайдено")
@@ -264,6 +337,7 @@ def list_districts(db: Session = Depends(get_db)):
 
 @app.get("/api/activities")
 def list_activities(
+    request: Request,
     city: str | None = None,
     category_id: int | None = None,
     from_date: datetime | None = None,
@@ -272,10 +346,10 @@ def list_activities(
     spots: bool = False,
     category_ids: list[int] | None = Query(default=None),
     max_budget: Decimal | None = Query(default=None, ge=0, max_digits=12, decimal_places=2),
-    authorization: str | None = Header(default=None),
+    viewer: User | None = Depends(optional_user),
     db: Session = Depends(get_db),
 ):
-    viewer=user_from_header(authorization,db)
+    security.enforce(db, "search", f"user:{viewer.id}" if viewer else f"ip:{security.client_ip(request)}")
     stmt=select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.status == "open", Activity.starts_at>=utc_now()).order_by(Activity.starts_at, Activity.id)
     if city: stmt=stmt.where(Activity.city.ilike(f"%{city.strip()}%"))
     if category_id is not None or category_ids:
@@ -287,7 +361,8 @@ def list_activities(
         stmt = stmt.where(Activity.budget <= max_budget)
     if from_date: stmt=stmt.where(Activity.starts_at>=naive_utc(from_date))
     if to_date: stmt=stmt.where(Activity.starts_at<=naive_utc(to_date))
-    if q: stmt=stmt.where(Activity.title.ilike(f"%{q}%") | Activity.description.ilike(f"%{q}%") | Activity.location.ilike(f"%{q}%"))
+    # `location` is private (H-01): matching on it would let anyone probe exact addresses.
+    if q: stmt=stmt.where(Activity.title.ilike(f"%{q}%") | Activity.description.ilike(f"%{q}%"))
     items=db.scalars(stmt).unique().all(); result=[activity_dict(a,db,viewer.id if viewer else None) for a in items]
     return [a for a in result if a["spots_left"]>0] if spots else result
 
@@ -304,6 +379,7 @@ def validate_activity_fields(db: Session, values: dict) -> None:
 
 @app.post("/api/activities", status_code=201)
 def create_activity(data: ActivityIn, user: User=Depends(current_user), db: Session=Depends(get_db)):
+    security.enforce(db, "activity_create_day", str(user.id))
     if not db.get(Category,data.category_id): raise HTTPException(400,"Категорію не знайдено")
     if data.starts_at<=utc_now(): raise HTTPException(400,"Дата активності має бути в майбутньому")
     values=data.model_dump(); values.update(city=data.city.strip(),title=data.title.strip(),location=data.location.strip())
@@ -313,16 +389,16 @@ def create_activity(data: ActivityIn, user: User=Depends(current_user), db: Sess
     return activity_dict(db.scalar(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.id==activity.id)),db,user.id,True)
 
 @app.get("/api/activities/{activity_id}")
-def get_activity(activity_id: int, authorization: Optional[str]=Header(default=None), db: Session=Depends(get_db)):
+def get_activity(activity_id: int, viewer: User | None = Depends(optional_user), db: Session=Depends(get_db)):
     a=db.scalar(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.id==activity_id))
     if not a: raise HTTPException(404,"Активність не знайдено")
-    viewer=user_from_header(authorization,db)
     if a.status == "cancelled" and (not viewer or not can_chat(a.id, viewer, db)):
         raise HTTPException(404, "Активність не знайдено")
     return activity_dict(a,db,viewer.id if viewer else None,full=bool(viewer and viewer.id==a.host_id))
 
 @app.put("/api/activities/{activity_id}")
 def update_activity(activity_id: int, data: ActivityIn, user: User=Depends(current_user), db: Session=Depends(get_db)):
+    security.enforce(db, "activity_update_hour", str(user.id))
     a = lock_activity(db, activity_id)
     if a.host_id!=user.id: raise HTTPException(403,"Редагувати може лише автор")
     require_open(a)
@@ -363,6 +439,7 @@ def complete_activity(activity_id: int, user: User = Depends(current_user), db: 
 
 @app.delete("/api/activities/{activity_id}/participants/{participant_id}", status_code=204)
 def remove_participant(activity_id: int, participant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    security.enforce(db, "decision_hour", str(user.id))
     activity = lock_activity(db, activity_id)
     if activity.host_id != user.id and participant_id != user.id:
         raise HTTPException(403, "Потрібні права організатора або учасника")
@@ -378,6 +455,7 @@ def remove_participant(activity_id: int, participant_id: int, user: User = Depen
 
 @app.post("/api/activities/{activity_id}/requests",status_code=201)
 def request_join(activity_id:int,data:RequestIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    security.enforce(db, "join_day", str(user.id))
     a = lock_activity(db, activity_id)
     if a.host_id==user.id: raise HTTPException(400,"Автор уже є учасником")
     require_open(a)
@@ -390,6 +468,7 @@ def request_join(activity_id:int,data:RequestIn,user:User=Depends(current_user),
 
 @app.patch("/api/requests/{request_id}")
 def update_request(request_id:int,data:StatusIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    security.enforce(db, "decision_hour", str(user.id))
     request = resolve_request(db, request_id, user.id, data.status)
     db.commit()
     return {"id": request.id, "status": request.effective_status}
@@ -434,6 +513,8 @@ def get_messages(conversation_id:int,user:User=Depends(current_user),db:Session=
 def send_message(conversation_id:int,data:MessageIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
     conversation=db.get(Conversation,conversation_id)
     if not conversation or not can_chat(conversation.activity_id,user,db): raise HTTPException(404,"Чат не знайдено")
+    security.enforce(db, "message_minute", str(user.id))
+    security.enforce(db, "message_day", str(user.id))
     activity = lock_activity(db, conversation.activity_id)
     if activity.status != "open" or not can_chat(activity.id, user, db):
         raise HTTPException(404, "Чат не знайдено")

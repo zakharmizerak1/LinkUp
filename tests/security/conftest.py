@@ -18,9 +18,11 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 import app.main as main  # noqa: E402
+from app import security  # noqa: E402
 from app.database import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Category, Interest  # noqa: E402
+from tests.browser import ORIGIN, browser_like, session_token  # noqa: E402,F401
 
 PASSWORD = "password123"
 
@@ -46,14 +48,18 @@ def client():
     with session_factory() as db:
         db.add_all([Category(name="Спорт"), Category(name="Кіно"), Interest(name="Футбол")])
         db.commit()
-    main._attempts.clear()
     with TestClient(app) as test_client:
         test_client.session_factory = session_factory
+        browser_like(test_client)
         yield test_client
-    main._attempts.clear()
     app.dependency_overrides.clear()
     Base.metadata.drop_all(engine)
     engine.dispose()
+
+
+def reset_limits(client):
+    with client.session_factory() as db:
+        security.reset_rate_limits(db)
 
 
 def auth(token):
@@ -61,10 +67,16 @@ def auth(token):
 
 
 def register(client, email, name="Тестовий користувач"):
-    main._attempts.clear()  # registration limit is per IP; tests must not trip it by accident
+    reset_limits(client)  # registration limit is per IP; tests must not trip it by accident
     response = client.post("/api/auth/register", json={"name": name, "email": email, "password": PASSWORD, "city": "Львів"})
     assert response.status_code == 201, response.text
-    return response.json()["token"]
+    return session_token(client, response)
+
+
+def login(client, email, password=PASSWORD):
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    return session_token(client, response)
 
 
 def activity_payload(**overrides):

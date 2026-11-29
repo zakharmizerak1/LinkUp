@@ -209,3 +209,13 @@ moderation_actions = Table(
     Column("created_at", UTCDateTime(), nullable=False),
     CheckConstraint("action = 'cancel_activity'", name="ck_moderation_action"),
 )
+
+rate_limit_hits = Table(
+    "rate_limit_hits", Base.metadata,
+    Column("bucket", String(32), primary_key=True),
+    Column("key_digest", LargeBinary, primary_key=True),
+    Column("window_start", UTCDateTime(), primary_key=True),
+    Column("hits", Integer, nullable=False),
+    CheckConstraint("length(key_digest) = 32 AND hits >= 0", name="ck_rate_limit_hits_valid"),
+    Index("ix_rate_limit_hits_window", "window_start"),
+)

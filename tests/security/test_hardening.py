@@ -12,7 +12,7 @@ from sqlalchemy import text
 import app.main as main
 from app.models import Activity
 
-from .conftest import PASSWORD, activity_payload, auth, create_activity, register, utc_now
+from .conftest import PASSWORD, activity_payload, auth, create_activity, register, reset_limits, utc_now
 
 
 def vuln(sec_id, reason):
@@ -32,7 +32,7 @@ def test_password_is_stored_as_salted_pbkdf2_hash(client):
 
 def test_login_error_is_identical_for_unknown_email_and_wrong_password(client):
     register(client, "alice@example.com")
-    main._attempts.clear()
+    reset_limits(client)
     wrong_password = client.post("/api/auth/login", json={"email": "alice@example.com", "password": "wrong-password"})
     unknown_email = client.post("/api/auth/login", json={"email": "nobody@example.com", "password": "wrong-password"})
     assert wrong_password.status_code == unknown_email.status_code == 401
@@ -52,10 +52,10 @@ def test_password_policy_bounds(client):
 
 
 def test_auth_responses_never_contain_password_hash(client):
-    main._attempts.clear()
+    reset_limits(client)
     body = client.post("/api/auth/register", json={"name": "Аліса", "email": "alice@example.com", "password": PASSWORD}).text
     assert "pbkdf2" not in body and "password" not in body.lower()
-    main._attempts.clear()
+    reset_limits(client)
     body = client.post("/api/auth/login", json={"email": "alice@example.com", "password": PASSWORD}).text
     assert "pbkdf2" not in body
 
@@ -63,15 +63,14 @@ def test_auth_responses_never_contain_password_hash(client):
 @vuln("SEC-007", "registration reveals whether an email is already registered (409 + message)")
 def test_registration_does_not_reveal_existing_accounts(client):
     register(client, "alice@example.com")
-    main._attempts.clear()
+    reset_limits(client)
     response = client.post("/api/auth/register", json={"name": "Інша", "email": "alice@example.com", "password": PASSWORD})
     assert response.status_code != 409 and "зареєстрована" not in response.text
 
 
-@vuln("SEC-009", "rate limit is keyed only by client IP, so failures on other emails lock out a valid login")
 def test_rate_limit_does_not_lock_out_other_accounts(client):
     register(client, "alice@example.com")
-    main._attempts.clear()
+    reset_limits(client)
     for i in range(8):
         client.post("/api/auth/login", json={"email": f"u{i}@example.com", "password": "wrong"})
     assert client.post("/api/auth/login", json={"email": "alice@example.com", "password": PASSWORD}).status_code == 200
@@ -96,7 +95,6 @@ def test_public_activity_never_exposes_contact_data(client, world):
         assert "@example.com" not in body and "pbkdf2" not in body and "token" not in body
 
 
-@vuln("SEC-004", "anonymous visitors see the names of confirmed participants of a real meeting")
 def test_anonymous_visitor_does_not_see_participants(client, world):
     data = client.get(f"/api/activities/{world['activity']['id']}").json()
     assert all(p["role"] == "host" for p in data.get("participants", []))
@@ -113,7 +111,7 @@ def test_profiles_require_authentication(client):
 @pytest.mark.parametrize("field", ["name", "title", "city"])
 def test_whitespace_only_required_fields_are_rejected(client, field):
     if field == "name":
-        main._attempts.clear()
+        reset_limits(client)
         response = client.post("/api/auth/register", json={"name": "    ", "email": "ws@example.com", "password": PASSWORD})
     else:
         token = register(client, "host@example.com")
@@ -149,13 +147,11 @@ def test_past_activity_cannot_be_revived(client, world):
     assert response.status_code in (400, 409)
 
 
-@vuln("SEC-010", "chat messages have no per-user rate limit")
 def test_chat_messages_are_rate_limited(client, world):
     codes = [client.post(f"/api/chats/{world['conversation_id']}/messages", headers=auth(world["member"]), json={"body": f"spam {i}"}).status_code for i in range(60)]
     assert 429 in codes
 
 
-@vuln("SEC-010", "activity creation has no per-user rate limit")
 def test_activity_creation_is_rate_limited(client):
     token = register(client, "host@example.com")
     codes = [client.post("/api/activities", headers=auth(token), json=activity_payload(title=f"План {i}")).status_code for i in range(40)]

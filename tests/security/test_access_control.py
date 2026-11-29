@@ -3,14 +3,16 @@
 These describe behaviour that is already correct and must stay correct after the PostgreSQL migration.
 """
 import base64
+import hashlib
 import json
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import text
 
 import app.main as main
 
-from .conftest import activity_payload, auth, register
+from .conftest import activity_payload, auth, register, reset_limits, session_token, utc_now
 
 PROTECTED = [
     ("get", "/api/me"),
@@ -41,25 +43,48 @@ def test_protected_routes_reject_missing_or_malformed_tokens(client, method, pat
     assert response.status_code == 401
 
 
-def test_tampered_signature_and_forged_payload_are_rejected(client):
+def test_tampered_and_guessed_session_tokens_are_rejected(client):
     token = register(client, "alice@example.com")
-    payload, signature = token.split(".")
-    assert client.get("/api/me", headers=auth(f"{payload}.{'0' * len(signature)}")).status_code == 401
+    flipped = token[:-1] + ("A" if token[-1] != "A" else "B")
+    for candidate in (flipped, token[:-4], token + "x", "0" * len(token), "1"):
+        assert client.get("/api/me", headers=auth(candidate)).status_code == 401
+    # Old HMAC-signed tokens are no longer accepted in any form.
     forged = base64.urlsafe_b64encode(json.dumps({"sub": 1, "ver": 0, "exp": 9999999999}).encode()).decode().rstrip("=")
-    assert client.get("/api/me", headers=auth(f"{forged}.{signature}")).status_code == 401
+    assert client.get("/api/me", headers=auth(f"{forged}.{'0' * 64}")).status_code == 401
 
 
-def test_expired_token_is_rejected(client, monkeypatch):
+def test_database_stores_only_session_digests(client):
     token = register(client, "alice@example.com")
-    real_datetime = main.datetime
+    with client.session_factory() as db:
+        digests = [row[0] for row in db.execute(text("SELECT token_digest FROM sessions"))]
+    assert digests and all(len(d) == 32 for d in digests)
+    assert hashlib.sha256(token.encode()).digest() in digests
+    assert all(token.encode() not in d for d in digests)
 
-    class Future(real_datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return real_datetime.now(tz) + timedelta(hours=13)
 
-    monkeypatch.setattr(main, "datetime", Future)
+def test_expired_session_is_rejected(client):
+    token = register(client, "alice@example.com")
+    with client.session_factory() as db:
+        db.execute(text("UPDATE sessions SET issued_at = :issued, expires_at = :expired"),
+                    {"issued": utc_now() - timedelta(hours=13), "expired": utc_now() - timedelta(minutes=1)})
+        db.commit()
     assert client.get("/api/me", headers=auth(token)).status_code == 401
+
+
+def test_idle_session_slides_but_never_passes_absolute_lifetime(client):
+    token = register(client, "alice@example.com")
+    with client.session_factory() as db:
+        db.execute(text("UPDATE sessions SET issued_at = :issued, expires_at = :soon"),
+                    {"issued": utc_now() - timedelta(hours=11, minutes=50), "soon": utc_now() + timedelta(minutes=1)})
+        db.commit()
+    assert client.get("/api/me", headers=auth(token)).status_code == 200
+    with client.session_factory() as db:
+        issued, expires = db.execute(text("SELECT issued_at, expires_at FROM sessions")).one()
+    assert main.security.SESSION_ABSOLUTE >= _as_dt(expires) - _as_dt(issued) > timedelta(hours=11, minutes=50)
+
+
+def _as_dt(value):
+    return value if not isinstance(value, str) else __import__("datetime").datetime.fromisoformat(value)
 
 
 def test_logout_revokes_token(client):
@@ -152,10 +177,11 @@ def test_regular_user_cannot_admin_delete(client, world):
 
 
 def test_role_cannot_be_escalated_through_registration_or_profile(client):
-    main._attempts.clear()
+    reset_limits(client)
     response = client.post("/api/auth/register", json={"name": "Хакер", "email": "x@example.com", "password": "password123", "role": "admin", "token_version": -1})
     assert response.status_code == 201 and response.json()["user"]["role"] == "user"
-    token = response.json()["token"]
+    assert "token" not in response.json()
+    token = session_token(client, response)
     updated = client.put("/api/me", headers=auth(token), json={"name": "Хакер", "role": "admin", "email": "admin@example.com", "id": 1})
     assert updated.status_code == 200
     assert updated.json()["role"] == "user" and updated.json()["email"] == "x@example.com"
