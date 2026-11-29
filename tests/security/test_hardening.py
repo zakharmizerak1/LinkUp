@@ -77,7 +77,6 @@ def test_rate_limit_does_not_lock_out_other_accounts(client):
     assert client.post("/api/auth/login", json={"email": "alice@example.com", "password": PASSWORD}).status_code == 200
 
 
-@vuln("SEC-012", "422 responses echo the submitted password back in `input`")
 def test_validation_errors_do_not_echo_password(client):
     response = client.post("/api/auth/register", json={"name": "Тест", "email": "p@example.com", "password": "Secr3t!"})
     assert response.status_code == 422
@@ -111,7 +110,6 @@ def test_profiles_require_authentication(client):
 
 # --- Input validation and business rules ------------------------------------------------------
 
-@vuln("SEC-013", "whitespace-only values pass min_length before strip() and are stored empty")
 @pytest.mark.parametrize("field", ["name", "title", "city"])
 def test_whitespace_only_required_fields_are_rejected(client, field):
     if field == "name":
@@ -128,14 +126,12 @@ def test_search_query_length_is_bounded(client):
     assert client.get("/api/activities", params={"q": "a" * 5000}).status_code == 422
 
 
-@vuln("SEC-017", "timezone offset is dropped: 10:00+03:00 is stored as 10:00 UTC")
 def test_timezone_offset_is_respected(client):
     token = register(client, "host@example.com")
     created = create_activity(client, token, starts_at="2030-06-01T10:00:00+03:00")
     assert created["starts_at"].startswith("2030-06-01T07:00")
 
 
-@vuln("SEC-018", "organizer can still accept a request after the activity started")
 def test_requests_cannot_be_accepted_after_start(client, world):
     with client.session_factory() as db:
         db.get(Activity, world["activity"]["id"]).starts_at = utc_now() - timedelta(hours=1)
@@ -144,7 +140,6 @@ def test_requests_cannot_be_accepted_after_start(client, world):
     assert response.status_code in (400, 409)
 
 
-@vuln("SEC-018", "a past activity can be edited and moved back into the future")
 def test_past_activity_cannot_be_revived(client, world):
     aid = world["activity"]["id"]
     with client.session_factory() as db:
@@ -226,8 +221,19 @@ def test_unknown_or_traversal_paths_return_404(client):
         assert client.get(path).status_code == 404
 
 
-@vuln("SEC-019", "SQLite foreign keys are not enforced on application connections")
 def test_foreign_keys_enforced_on_app_engine():
+    """SEC-019: the application engine must reject orphan rows (SQLite pragma or native PostgreSQL FK)."""
+    from sqlalchemy.exc import IntegrityError
     from app.database import engine
     with engine.connect() as connection:
-        assert connection.execute(text("PRAGMA foreign_keys")).scalar() == 1
+        if engine.dialect.name == "sqlite":
+            assert connection.execute(text("PRAGMA foreign_keys")).scalar() == 1
+            return
+        transaction = connection.begin()
+        try:
+            with pytest.raises(IntegrityError) as caught:
+                connection.execute(text("INSERT INTO join_requests (activity_id, user_id, status, message, created_at) "
+                                        "VALUES (-1, -1, 'pending', '', now())"))
+            assert getattr(caught.value.orig, "sqlstate", None) == "23503"  # foreign_key_violation
+        finally:
+            transaction.rollback()
