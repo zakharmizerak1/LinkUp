@@ -74,6 +74,8 @@ class Activity(Base):
         CheckConstraint("budget BETWEEN 0 AND 9999999999.99", name="ck_activities_budget"),
         CheckConstraint("(latitude IS NULL AND longitude IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)", name="ck_activities_coordinates"),
         CheckConstraint("(age_min IS NULL OR age_min BETWEEN 0 AND 150) AND (age_max IS NULL OR age_max BETWEEN 0 AND 150) AND (age_min IS NULL OR age_max IS NULL OR age_min <= age_max)", name="ck_activities_ages"),
+        Index("ix_activities_open_time", "starts_at", "id",
+              postgresql_where=text("status = 'open'"), sqlite_where=text("status = 'open'")),
         Index("ix_activities_catalog", "category_id", "starts_at", "id",
               postgresql_where=text("status = 'open'"), sqlite_where=text("status = 'open'")),
     )
@@ -99,6 +101,7 @@ class JoinRequest(Base):
     __table_args__ = (UniqueConstraint("activity_id", "user_id", name="uq_request_activity_user"),
                       CheckConstraint("status IN ('pending','accepted','rejected')", name="ck_request_status"),
                       CheckConstraint("(ended_at IS NULL AND end_reason IS NULL) OR (ended_at IS NOT NULL AND end_reason IS NOT NULL AND ((status = 'accepted' AND end_reason IN ('left','removed')) OR (status = 'pending' AND end_reason IN ('withdrawn','closed'))))", name="ck_requests_end"),
+                      Index("ix_join_requests_user_created", "user_id", "created_at", "id"),
                       Index("ix_join_requests_active_accepted", "activity_id", "user_id",
                             postgresql_where=text("status = 'accepted' AND ended_at IS NULL"),
                             sqlite_where=text("status = 'accepted' AND ended_at IS NULL")))
@@ -208,4 +211,5 @@ moderation_actions = Table(
     Column("reason", Text),
     Column("created_at", UTCDateTime(), nullable=False),
     CheckConstraint("action = 'cancel_activity'", name="ck_moderation_action"),
+    Index("ix_moderation_actions_created", "created_at", "id"),
 )
