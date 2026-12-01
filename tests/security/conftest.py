@@ -120,3 +120,18 @@ def world(client):
         "pending_request_id": pending_request["id"],
         "conversation_id": conversation_id,
     }
+
+
+@pytest.fixture(autouse=True)
+def steady_rate_window(monkeypatch):
+    """Pin the limiter's window to the test's start time.
+
+    Windows are aligned to the epoch, so a burst of slow PBKDF2 logins could straddle a 15-minute
+    boundary and silently restart the count, making limit assertions flaky. Real elapsed time is
+    irrelevant to these tests; tests that need an old window rewrite `window_start` in the DB.
+    """
+    from app import security
+
+    frozen = security.utc_now()
+    original = security._window_start
+    monkeypatch.setattr(security, "_window_start", lambda rule, now: original(rule, frozen))

@@ -112,3 +112,73 @@ def test_new_activity_response_is_private_for_its_host(client):
     created = create_activity(client, host, location=SECRET_ADDRESS)
     assert created["location"] == SECRET_ADDRESS and created["details_visible"] is True
     assert client.get(f"/api/activities/{created['id']}").json()["location"] is None
+
+
+# --- Integration with main 3582ff4: batched serializer, pagination, admin moderation log ---
+
+PAGE = {"paginate": "true", "limit": 1, "offset": 0}
+
+
+@pytest.mark.parametrize("actor", ["guest", "outsider", "pending"])
+def test_paginated_catalogue_uses_public_projection(client, private_world, actor):
+    response = client.get("/api/activities", params=PAGE, headers=headers_for(private_world, actor))
+    assert response.status_code == 200
+    page = response.json()
+    assert set(page) == {"items", "next_offset"} and len(page["items"]) == 1
+    assert is_public_view(page["items"][0])
+    assert SECRET_ADDRESS not in response.text and "Учасник" not in response.text
+
+
+def test_paginated_catalogue_keeps_private_view_for_insiders(client, private_world):
+    for actor in ("host", "member"):
+        page = client.get("/api/activities", params=PAGE, headers=auth(private_world[actor])).json()
+        assert is_private_view(page["items"][0])
+
+
+def test_paginated_search_cannot_probe_the_private_address(client, private_world):
+    for actor in ("guest", "outsider", "pending"):
+        page = client.get("/api/activities", params={**PAGE, "q": "Таємна"}, headers=headers_for(private_world, actor)).json()
+        assert page == {"items": [], "next_offset": None}
+
+
+@pytest.mark.parametrize("path", ["/api/my/requests", "/api/chats"])
+def test_paginated_personal_lists_follow_membership(client, private_world, path):
+    pending = client.get(path, params=PAGE, headers=auth(private_world["pending"]))
+    assert pending.status_code == 200 and SECRET_ADDRESS not in pending.text and "Учасник" not in pending.text
+    member = client.get(path, params=PAGE, headers=auth(private_world["member"])).json()
+    assert is_private_view(member["items"][0]["activity"])
+
+
+def test_withdrawn_applicant_sees_public_view(client, private_world):
+    pending = auth(private_world["pending"])
+    assert client.patch(f"/api/requests/{private_world['pending_request_id']}", headers=pending, json={"status": "withdrawn"}).status_code == 200
+    data = client.get(f"/api/activities/{private_world['aid']}", headers=pending).json()
+    assert is_public_view(data) and data["my_request_status"] == "withdrawn" and "requests" not in data
+
+
+def test_only_the_host_receives_the_application_list(client, private_world):
+    aid = private_world["aid"]
+    assert "requests" in client.get(f"/api/activities/{aid}", headers=auth(private_world["host"])).json()
+    for actor in ("guest", "outsider", "pending", "member", "admin"):
+        assert "requests" not in client.get(f"/api/activities/{aid}", headers=headers_for(private_world, actor)).json(), actor
+
+
+def test_admin_moderation_log_carries_no_private_details(client, private_world):
+    admin = auth(private_world["admin"])
+    reason = "Порушення правил спільноти"
+    assert client.request("DELETE", f"/api/admin/activities/{private_world['aid']}", headers=admin, json={"reason": reason}).status_code == 204
+    log = client.get("/api/admin/actions", headers=admin)
+    assert log.status_code == 200 and log.json()["items"][0]["reason"] == reason
+    assert SECRET_ADDRESS not in log.text and "Учасник" not in log.text
+    assert client.get("/api/admin/actions", headers=auth(private_world["member"])).status_code == 403
+    # After cancellation an outsider still learns nothing private: either 404 or the public view.
+    outsider = client.get(f"/api/activities/{private_world['aid']}", headers=auth(private_world["outsider"]))
+    assert outsider.status_code == 404 or is_public_view(outsider.json())
+    assert SECRET_ADDRESS not in outsider.text
+
+
+def test_admin_cancel_requires_a_reason(client, private_world):
+    admin = auth(private_world["admin"])
+    url = f"/api/admin/activities/{private_world['aid']}"
+    assert client.request("DELETE", url, headers=admin).status_code == 422
+    assert client.request("DELETE", url, headers=admin, json={"reason": "   "}).status_code == 422
