@@ -1,4 +1,4 @@
-"""Internal people-search query. A visibility/blocking policy must provide the allowed IDs."""
+"""Internal people-search query. Applies the shared visibility policy before any filters."""
 
 from calendar import monthrange
 from datetime import date, time
@@ -12,6 +12,7 @@ from .models import (
     user_preferred_categories, user_profiles,
 )
 from .profiles import Budget, Code, IdList, PositiveId, lviv_today
+from .social_visibility import visible_profile_ids
 
 
 class PeopleSearch(BaseModel):
@@ -57,8 +58,8 @@ def _matching_choice(table, column, ids, *, lookup=None):
 
 
 def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
-                  allowed_user_ids: Select, today: date | None = None) -> dict:
-    """Return a page limited to an independently authorized one-column SQL selection."""
+                  allowed_user_ids: Select | None = None, today: date | None = None) -> dict:
+    """Return a page limited by the shared visibility policy and any caller restriction."""
     today = today or lviv_today()
     profile = user_profiles.c
     preferences = user_preferences.c
@@ -70,7 +71,9 @@ def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
         case((profile.show_district.is_(True), preferences.district_id), else_=None).label("district_id"),
     ).join(user_profiles, profile.user_id == User.id).outerjoin(
         user_preferences, preferences.user_id == User.id
-    ).where(User.id != viewer_id, User.id.in_(allowed_user_ids), profile.onboarding_completed.is_(True))
+    ).where(User.id != viewer_id, User.id.in_(visible_profile_ids(viewer_id)))
+    if allowed_user_ids is not None:
+        stmt = stmt.where(User.id.in_(allowed_user_ids))
 
     if criteria.q and criteria.q.strip():
         term = criteria.q.strip()
@@ -122,3 +125,9 @@ def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
         items.append({"id": row["id"], "name": row["name"], "bio": row["bio"], "district_id": row["district_id"],
                       "age": _age_on(birthday, today) if birthday is not None and birthday <= today else None})
     return {"items": items, "next_offset": criteria.offset + criteria.limit if len(rows) > criteria.limit else None}
+
+
+def visible_profile(db: Session, viewer_id: int, user_id: int) -> dict | None:
+    items = search_people(db, viewer_id, PeopleSearch(limit=1),
+                          allowed_user_ids=select(User.id).where(User.id == user_id))["items"]
+    return items[0] if items else None

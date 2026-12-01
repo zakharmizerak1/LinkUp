@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from sqlalchemy import DateTime, TypeDecorator, create_engine, event, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from .sqlite_math import distance_km, jaccard_percent
+
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./linkup.db")
 def create_database_engine(url):
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
@@ -11,6 +13,8 @@ def create_database_engine(url):
         @event.listens_for(database_engine, "connect")
         def enable_foreign_keys(connection, _record):
             connection.execute("PRAGMA foreign_keys=ON")
+            connection.create_function("distance_km", 4, distance_km, deterministic=True)
+            connection.create_function("jaccard_percent", 2, jaccard_percent, deterministic=True)
             connection.create_function("linkup_casefold", 1, str.casefold, deterministic=True)
     return database_engine
 
@@ -67,6 +71,7 @@ def prepare_sqlite(database_engine=engine):
                 "activity_format": "VARCHAR(32)",
                 "photo_key": "TEXT",
                 "status": "VARCHAR(16) DEFAULT 'open' NOT NULL",
+                "visibility": "VARCHAR(16) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public','private'))",
                 "closed_at": "DATETIME",
             },
             "join_requests": {

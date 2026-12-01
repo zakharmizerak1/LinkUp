@@ -3,6 +3,7 @@ from decimal import Decimal
 from sqlalchemy import String, Integer, Text, Boolean, LargeBinary, ForeignKey, UniqueConstraint, CheckConstraint, Table, Column, Date, Time, Numeric, Float, Index, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base, UTCDateTime
+from . import social_schema  # Register internal social tables in Base.metadata.
 
 def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -66,12 +67,14 @@ class Activity(Base):
     activity_format: Mapped[str | None] = mapped_column(String(32))
     photo_key: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), server_default="open")
+    visibility: Mapped[str] = mapped_column(String(16), server_default='public')
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     host: Mapped[User] = relationship(back_populates="activities")
     category: Mapped[Category] = relationship(back_populates="activities")
     requests: Mapped[list["JoinRequest"]] = relationship(back_populates="activity", cascade="all, delete-orphan")
     conversation: Mapped["Conversation | None"] = relationship(back_populates="activity", cascade="all, delete-orphan", uselist=False)
     __table_args__ = (
+        CheckConstraint("visibility IN ('public','private')", name="ck_activities_visibility"),
         CheckConstraint("max_participants >= 2", name="ck_activity_min_people"),
         CheckConstraint("status IN ('open','completed','cancelled') AND ((status = 'open') = (closed_at IS NULL))", name="ck_activities_lifecycle"),
         CheckConstraint("budget BETWEEN 0 AND 9999999999.99", name="ck_activities_budget"),
