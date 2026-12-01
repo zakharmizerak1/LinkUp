@@ -1,6 +1,6 @@
 // Каталог планів. Фільтри зберігаються в URL (?q=&city=&category_id=&from=&to=&spots=1),
 // тому посиланням можна поділитися, а «Назад» повертає ті самі результати.
-// /explore?activity=ID відкриває сторінку деталей (activity.js).
+// Деталі плану живуть на /activities/ID; старе /explore?activity=ID перенаправляється туди.
 import { h, icon, mount, announce } from '../core/dom.js';
 import { getState } from '../core/store.js';
 import { activities as activitiesApi } from '../api/endpoints.js';
@@ -13,6 +13,8 @@ import { getCategoryPrefs } from '../core/session.js';
 import { updateQuery, navigate } from '../core/router.js';
 import { positiveInt } from '../core/url.js';
 import { renderActivity } from './activity.js';
+import { loadMore } from '../components/load-more.js';
+import { pageParams, readPage } from '../api/pagination.js';
 
 const QUERY_MAX = 100;
 
@@ -99,12 +101,28 @@ function renderList(container, query) {
     loading(results, 'Шукаємо плани', 6);
     status.textContent = 'Шукаємо…';
     try {
-      const items = sortAvailableFirst(await activitiesApi.list(toApiParams(params), 'explore'), getCategoryPrefs());
+      // Серверна пагінація: перша сторінка тут, наступні — кнопкою «Показати ще».
+      const apiParams = toApiParams(params);
+      const fetchPage = (offset) => activitiesApi.list(pageParams(apiParams, offset), 'explore');
+      const prefs = getCategoryPrefs();
+      const first = readPage(await fetchPage(0));
+      const items = sortAvailableFirst(first.items, prefs);
       doneLoading(results);
-      const text = items.length ? `Знайдено ${count(items.length, ['план', 'плани', 'планів'])}` : 'Нічого не знайдено';
-      status.textContent = text;
+      let shown = items.length;
+      const describe = (more) => (shown ? `${more ? 'Показано' : 'Знайдено'} ${count(shown, ['план', 'плани', 'планів'])}` : 'Нічого не знайдено');
+      status.textContent = describe(first.next !== null);
+      const grid = h('div', { class: 'card-grid' }, items.map((a) => activityCard(a, { headingLevel: 'h2' })));
+      const more = loadMore({
+        fetchPage,
+        append(list) {
+          grid.append(...sortAvailableFirst(list, prefs).map((a) => activityCard(a, { headingLevel: 'h2' })));
+          shown += list.length;
+          queueMicrotask(() => { status.textContent = describe(!more.node.hidden); });
+        },
+      });
+      more.setNext(first.next);
       mount(results, items.length
-        ? h('div', { class: 'card-grid' }, items.map((a) => activityCard(a, { headingLevel: 'h2' })))
+        ? h('div', { class: 'stack' }, grid, more.node)
         : emptyState({
           iconName: 'search', title: 'За цими фільтрами планів немає', text: 'Спробуй інші дати чи категорію або запропонуй власний план.',
           action: h('div', { class: 'empty-actions' }, h('button', { type: 'button', class: 'btn btn-secondary', on: { click: () => reset.click() } }, 'Скинути фільтри'),
@@ -133,8 +151,12 @@ function renderList(container, query) {
 export const explorePage = {
   title: (ctx) => (ctx.query.get('activity') ? 'План' : 'Плани'),
   render(container, ctx) {
-    const id = positiveInt(ctx.query.get('activity') || '');
-    if (ctx.query.has('activity')) return renderActivity(container, id);
+    // Старі посилання /explore?activity=ID ведуть на канонічну адресу /activities/ID.
+    if (ctx.query.has('activity')) {
+      const id = positiveInt(ctx.query.get('activity') || '');
+      if (id) { navigate(activityHref(id), { replace: true }); return undefined; }
+      return renderActivity(container, id);
+    }
     return renderList(container, ctx.query);
   },
 };

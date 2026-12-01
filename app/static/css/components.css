@@ -401,3 +401,8 @@ tr:last-child td { border-bottom: 0; }
 
 /* Профіль: форма даних і панель безпеки акаунта — окремі блоки з повітрям між ними. */
 .profile-form + .panel { margin-block-start: var(--space-6); }
+
+/* «Показати ще» — серверна пагінація каталогу, моїх планів і журналу модерації. */
+.load-more { display: flex; justify-content: center; padding-block: var(--space-4); }
+.load-more[hidden] { display: none; }
+.cell-wrap { white-space: normal; overflow-wrap: anywhere; min-inline-size: 12rem; }

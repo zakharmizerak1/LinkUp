@@ -1,10 +1,11 @@
 // Простий маршрутизатор на History API.
-// Сервер віддає index.html лише для наявних адрес (/, /explore, /how, /profile, /my-activities, /chats, /welcome, /admin),
-// тому деталі активності відкриваються як /explore?activity=ID, а вхід — /welcome?auth=login.
+// Сервер віддає index.html для /, /explore, /how, /profile, /my-activities, /chats, /welcome, /admin
+// і для прямих адрес планів /activities/{id}. Вхід — /welcome?auth=login.
 
 import { announce } from './dom.js';
 
 const routes = new Map();
+const patterns = [];
 let notFound = null;
 let currentCleanup = null;
 let renderToken = 0;
@@ -12,6 +13,18 @@ let renderToken = 0;
 /** route('/explore', { title, render(container, ctx) → cleanup?, auth?: bool }) */
 export function route(path, definition) { routes.set(path, definition); }
 export function fallback(definition) { notFound = definition; }
+/** Маршрут з параметрами: routePattern(/^\/activities\/(?<id>[1-9]\d{0,9})$/, def) → ctx.params.id */
+export function routePattern(regex, definition) { patterns.push([regex, definition]); }
+
+/** Знаходить визначення маршруту й параметри для шляху. Чиста функція для тестів. */
+export function matchRoute(pathname) {
+  if (routes.has(pathname)) return { definition: routes.get(pathname), params: {} };
+  for (const [regex, definition] of patterns) {
+    const match = regex.exec(pathname);
+    if (match) return { definition, params: { ...match.groups } };
+  }
+  return { definition: notFound, params: {} };
+}
 
 export function currentQuery() { return new URLSearchParams(location.search); }
 
@@ -40,14 +53,14 @@ export function updateQuery(params) {
 
 export async function render() {
   const token = ++renderToken;
-  const definition = routes.get(location.pathname) || notFound;
+  const { definition, params } = matchRoute(location.pathname);
   const container = document.getElementById('main');
   if (typeof currentCleanup === 'function') currentCleanup();
   currentCleanup = null;
   container.replaceChildren();
   container.removeAttribute('aria-busy');
   window.dispatchEvent(new CustomEvent('linkup:route', { detail: { path: location.pathname } }));
-  const ctx = { query: currentQuery(), isCurrent: () => token === renderToken };
+  const ctx = { query: currentQuery(), params, isCurrent: () => token === renderToken };
   const result = await definition.render(container, ctx);
   if (token !== renderToken) return;
   currentCleanup = typeof result === 'function' ? result : null;

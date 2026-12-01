@@ -110,7 +110,11 @@ export function toApiError(status, data = {}, headers = null) {
   let message = '';
   if (typeof detail === 'string' && status < 500) message = cleanServerMessage(detail);
   if (!message) message = STATUS_MESSAGES[status] || (status >= 500 ? STATUS_MESSAGES[500] : 'Сталася помилка.');
-  if (status === 429 && retryAfter) message = `Забагато спроб. Спробуй ще раз через ${Math.max(1, Math.ceil(retryAfter / 60))} хв.`;
+  if (status === 429 && retryAfter) {
+    message = retryAfter < 60
+      ? `Забагато спроб. Спробуй ще раз через ${Math.max(1, retryAfter)} с.`
+      : `Забагато спроб. Спробуй ще раз через ${Math.ceil(retryAfter / 60)} хв.`;
+  }
   return new ApiError(status, message, fields, { retryAfter });
 }
 

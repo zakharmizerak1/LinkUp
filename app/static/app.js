@@ -2,7 +2,7 @@
 // Логіка сторінок — у js/pages/*, спільні компоненти — у js/components/*, ядро — у js/core/*, API — у js/api/*.
 // Архітектура: docs/design/FRONTEND_ARCHITECTURE.md
 
-import { route, fallback, render, startRouter, navigate } from './js/core/router.js';
+import { route, routePattern, fallback, render, startRouter, navigate } from './js/core/router.js';
 import { setState, getState, subscribe } from './js/core/store.js';
 import { clearSession, markSignedIn, migrateLegacyStorage } from './js/core/session.js';
 import { applyTheme, getTheme } from './js/core/theme.js';
@@ -12,6 +12,7 @@ import { renderHeader, renderBottomNav, renderFooter } from './js/components/lay
 import { toast } from './js/components/toast.js';
 import { homePage } from './js/pages/home.js';
 import { explorePage } from './js/pages/explore.js';
+import { renderActivity } from './js/pages/activity.js';
 import { howPage } from './js/pages/how.js';
 import { profilePage } from './js/pages/profile.js';
 import { myActivitiesPage } from './js/pages/my-activities.js';
@@ -27,6 +28,8 @@ route('/profile', profilePage);
 route('/my-activities', myActivitiesPage);
 route('/chats', { title: 'Повідомлення', render: renderChatPage });
 route('/admin', adminPage);
+// Пряма адреса плану; ID обмежено як на сервері (додатне ціле).
+routePattern(/^\/activities\/(?<id>[1-9]\d{0,9})$/, { title: 'План', render: (container, ctx) => renderActivity(container, Number(ctx.params.id)) });
 route('/welcome', {
   title: (ctx) => ({ login: 'Вхід', signup: 'Реєстрація' }[ctx.query.get('auth')] || 'Анкета'),
   render(container, ctx) {
@@ -70,6 +73,8 @@ async function start() {
   window.addEventListener('linkup:session-expired', () => {
     setState({ me: null });
     toast('Сесія завершилась. Увійди знову.', { type: 'error' });
+    // Перемальовуємо поточну сторінку: захищені розділи покажуть запрошення увійти замість застарілих даних.
+    render();
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(getTheme()));
   subscribe(chrome);

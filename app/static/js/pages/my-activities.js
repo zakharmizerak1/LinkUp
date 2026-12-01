@@ -11,6 +11,8 @@ import { loading, doneLoading, emptyState, errorState } from '../components/stat
 import { count, requestStatus, formatDate, formatTime, parseApiDate } from '../core/format.js';
 import { navigate } from '../core/router.js';
 import { signInGate } from './gate.js';
+import { loadMore } from '../components/load-more.js';
+import { pageParams, readPage } from '../api/pagination.js';
 
 const tone = (t) => (t === 'neutral' ? '' : ` badge-${t}`);
 
@@ -40,7 +42,7 @@ export const myActivitiesPage = {
         mount(panel, emptyState({ iconName: 'calendar', title: 'Ти ще нічого не організовуєш', text: 'Запропонуй план, і компанія знайдеться.', action: createPlanButton((a) => navigate(activityHref(a.id))), headingLevel: 'h2' }));
         return;
       }
-      mount(panel, h('div', { class: 'card-grid' }, hosted.map((a) => {
+      const hostedCard = (a) => {
         const pending = (a.requests || []).filter((r) => r.status === 'pending').length;
         const open = (a.status ?? 'open') === 'open' && (parseApiDate(a.starts_at)?.getTime() ?? 0) > Date.now();
         const remove = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, icon('trash-2', 'icon icon-sm'), 'Скасувати');
@@ -56,7 +58,16 @@ export const myActivitiesPage = {
             open ? h('div', { class: 'owned-actions' },
               h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => openActivityForm({ activity: a, onSaved: load }) } }, icon('pencil', 'icon icon-sm'), 'Редагувати'),
               remove) : null));
-      })));
+      };
+      const grid = h('div', { class: 'card-grid' }, hosted.map(hostedCard));
+      // Курсор живе в data, тож перемикання вкладок не губить уже завантажені сторінки.
+      const more = loadMore({
+        fetchPage: (offset) => my.activities(pageParams(null, offset)),
+        append(list) { data.hosted.push(...list); grid.append(...list.map(hostedCard)); },
+        onNext(next) { data.hostedNext = next; },
+      });
+      more.setNext(data.hostedNext);
+      mount(panel, h('div', { class: 'stack' }, grid, more.node));
     };
     const showRequests = () => {
       const list = data.requests;
@@ -64,7 +75,7 @@ export const myActivitiesPage = {
         mount(panel, emptyState({ iconName: 'inbox', title: 'Заявок ще немає', text: 'Знайди план, який тобі до душі, і подай заявку.', action: h('a', { class: 'btn btn-primary', href: '/explore' }, 'Знайти план'), headingLevel: 'h2' }));
         return;
       }
-      mount(panel, h('ul', { class: 'request-cards', role: 'list' }, list.map((r) => {
+      const requestCard = (r) => {
         const st = requestStatus(r.status);
         return h('li', { class: 'card request-card' },
           h('div', { class: 'stack' },
@@ -72,7 +83,15 @@ export const myActivitiesPage = {
             h('h2', { class: 'h3' }, h('a', { href: activityHref(r.activity.id) }, r.activity.title)),
             h('p', { class: 'muted small' }, `${formatDate(r.activity.starts_at)}, ${formatTime(r.activity.starts_at)} · ${r.activity.city} · організатор ${r.activity.host?.name || ''}`)),
           r.status === 'accepted' ? h('a', { class: 'btn btn-secondary btn-sm', href: `/chats?activity_id=${r.activity.id}` }, icon('message-circle', 'icon icon-sm'), 'Чат') : null);
-      })));
+      };
+      const ul = h('ul', { class: 'request-cards', role: 'list' }, list.map(requestCard));
+      const more = loadMore({
+        fetchPage: (offset) => my.requests(pageParams(null, offset)),
+        append(items) { data.requests.push(...items); ul.append(...items.map(requestCard)); },
+        onNext(next) { data.requestsNext = next; },
+      });
+      more.setNext(data.requestsNext);
+      mount(panel, h('div', { class: 'stack' }, ul, more.node));
     };
     let active = 'hosting';
     const show = () => (active === 'hosting' ? showHosting() : showRequests());
@@ -95,9 +114,11 @@ export const myActivitiesPage = {
     const load = async () => {
       loading(panel, 'Завантажуємо твої плани', 3);
       try {
-        const [hosted, requests] = await Promise.all([my.activities(), my.requests()]);
+        // Серверна пагінація: перша сторінка кожної вкладки, далі — «Показати ще».
+        const [hostedPage, requestsPage] = (await Promise.all([my.activities(pageParams(null, 0)), my.requests(pageParams(null, 0))])).map(readPage);
         doneLoading(panel);
-        data = { hosted, requests };
+        const hosted = hostedPage.items;
+        data = { hosted, hostedNext: hostedPage.next, requests: requestsPage.items, requestsNext: requestsPage.next };
         const pendingTotal = hosted.reduce((s, a) => s + (a.requests || []).filter((r) => r.status === 'pending').length, 0);
         tabButtons[0].replaceChildren('Організовую', pendingTotal ? h('span', { class: 'badge badge-warning tab-count' }, String(pendingTotal), h('span', { class: 'visually-hidden' }, ' нових заявок')) : '');
         show();

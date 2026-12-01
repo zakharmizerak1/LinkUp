@@ -3,7 +3,8 @@
 import { h, icon } from '../core/dom.js';
 import { count, dateStamp, formatTime, formatDate, initials } from '../core/format.js';
 
-export const activityHref = (id) => `/explore?activity=${encodeURIComponent(id)}`;
+/** Канонічна пряма адреса плану; сервер віддає для неї index.html (GET /activities/{id}). */
+export const activityHref = (id) => `/activities/${encodeURIComponent(id)}`;
 
 /** Чи може глядач бачити склад і точне місце (організатор або підтверджений учасник). Сервер має застосовувати те саме. */
 export function canSeeDetails(activity, me) {

@@ -45,9 +45,12 @@ export const requests = {
   decide: (id, status) => api(`/requests/${encodeURIComponent(id)}`, json('PATCH', { status })),
 };
 
+const withQuery = (path, params) => (params?.toString() ? `${path}?${params}` : path);
+
 export const my = {
-  activities: () => api('/my/activities'),
-  requests: () => api('/my/requests'),
+  /** Без параметрів — повний масив (головна); з pageParams() — Page<Activity>. */
+  activities: (params) => api(withQuery('/my/activities', params)),
+  requests: (params) => api(withQuery('/my/requests', params)),
 };
 
 export const chats = {
@@ -60,5 +63,7 @@ export const admin = {
   overview: () => api('/admin/overview'),
   users: () => api('/admin/users'),
   activities: () => api('/admin/activities'),
-  removeActivity: (id) => api(`/admin/activities/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Скасування адміністратором з обовʼязковою причиною (1–500 символів), яка йде в журнал модерації. */
+  removeActivity: (id, reason) => api(`/admin/activities/${encodeURIComponent(id)}`, json('DELETE', { reason })),
+  actions: (params) => api(withQuery('/admin/actions', params)),
 };
