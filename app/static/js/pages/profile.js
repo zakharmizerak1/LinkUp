@@ -1,51 +1,74 @@
-// Редагування профілю (/profile). Інтереси — чипи замість <select multiple> з Ctrl-кліком.
-import { h } from '../core/dom.js';
+// Профіль (/profile): ті самі секції, що й в анкеті, згруповані в розділи — основне, цілі й інтереси,
+// уподобання, приватність — плюс безпека акаунта. Кожен розділ зберігає весь профіль одним запитом,
+// бо запланований PUT /api/me/onboarding замінює профіль цілком (`save_profile`).
+import { h, mount } from '../core/dom.js';
 import { getState, setState } from '../core/store.js';
 import { me as meApi, auth as authApi } from '../api/endpoints.js';
+import { persistProfile, loadLookups } from '../api/profile.js';
 import { clearSession } from '../core/session.js';
 import { navigate } from '../core/router.js';
 import { confirmDialog } from '../components/dialog.js';
 import { initials } from '../core/format.js';
-import { field, validate, showServerError, formError, submitButton, withBusy, chipGroup, checkedIds } from '../components/form.js';
+import { field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
+import { buildSections } from '../components/profile-sections.js';
+import { loading, errorState } from '../components/states.js';
 import { toast, toastError } from '../components/toast.js';
 import { signInGate } from './gate.js';
+import { profileFromServer, hasExtendedProfile, validateStep, ageOn } from '../core/social-model.js';
+
+const GROUPS = [
+  { id: 'main', title: 'Основне', sections: ['about', 'profile'], steps: ['about', 'profile'] },
+  { id: 'interests', title: 'Цілі та інтереси', sections: ['goals', 'interests'], steps: [] },
+  { id: 'prefs', title: 'Уподобання', sections: ['company', 'schedule'], steps: ['company', 'schedule'] },
+  { id: 'privacy', title: 'Приватність', sections: ['privacy'], steps: [] },
+];
 
 export const profilePage = {
   title: 'Мій профіль',
   render(container) {
-    const { me, interests } = getState();
+    const { me } = getState();
     if (!me) { signInGate(container, 'Твій профіль', 'Увійди, щоб редагувати профіль.'); return; }
-    const name = field({ label: 'Ім’я', name: 'name', required: true, minlength: 2, maxlength: 80, autocomplete: 'given-name', value: me.name });
-    const email = field({ label: 'Email', name: 'email_display', type: 'email', disabled: true, value: me.email, hint: 'Email бачиш лише ти. Змінити його можна буде після появи захищеної зміни email.' });
-    const city = field({ label: 'Місто', name: 'city', optional: true, maxlength: 100, autocomplete: 'address-level2', value: me.city });
-    const bio = field({ label: 'Про себе', name: 'bio', type: 'textarea', optional: true, maxlength: 1000, rows: 4, value: me.bio, hint: 'Кілька слів про те, що любиш робити. Не пиши тут телефон чи адресу.' });
-    const submit = submitButton('Зберегти профіль');
-    const errorBox = formError();
-    const form = h('form', { class: 'stack panel profile-form', novalidate: true },
-      name.el, email.el, city.el, bio.el,
-      chipGroup({ legend: 'Інтереси', name: 'interests', items: interests, selected: me.interests.map((i) => i.id) }),
-      errorBox, h('div', {}, submit));
-
+    const extended = hasExtendedProfile(me);
+    const model = profileFromServer(me);
+    const age = ageOn(model.birth_date);
+    const body = h('div', { class: 'stack' });
     container.append(h('section', { class: 'page container-narrow', 'aria-labelledby': 'profile-title' },
       h('div', { class: 'page-head profile-head' },
         h('span', { class: 'avatar avatar-lg', 'aria-hidden': 'true' }, initials(me.name)),
         h('div', {}, h('h1', { id: 'profile-title' }, me.name),
-          h('p', {}, 'Інші користувачі бачать твоє ім’я, місто, опис та інтереси, але не email.'))),
-      form, securityPanel()));
+          h('p', {}, age !== null ? `${age} р. · ` : '', 'Що бачать інші, налаштовується в розділі «Приватність». Email бачиш лише ти.'),
+          h('a', { class: 'btn btn-ghost btn-sm', href: `/people?user=${me.id}` }, 'Як мене бачать інші'))),
+      extended ? null : h('p', { class: 'alert alert-info', role: 'status' }, 'Розширений профіль ще підключається на сервері. Зараз зберігаються імʼя, місто, опис та інтереси; цілі, уподобання, дата народження й приватність — після підключення.'),
+      model.onboarding_completed || !extended ? null : h('p', { class: 'alert alert-info' }, 'Анкету ще не завершено. ', h('a', { href: '/welcome' }, 'Пройти анкету')),
+      body, securityPanel()));
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!validate(form)) return;
-      try {
-        const updated = await withBusy(submit, () => meApi.update({
-          name: form.elements.name.value.trim(), city: form.elements.city.value.trim(), bio: form.elements.bio.value.trim(),
-          interest_ids: checkedIds(form, 'interests'),
-        }));
-        setState({ me: updated });
-        container.querySelector('#profile-title').textContent = updated.name;
-        toast('Профіль оновлено');
-      } catch (error) { showServerError(form, error); }
-    });
+    const sectionForm = (group, lookups) => {
+      const sections = buildSections(group.sections, model, lookups);
+      const submit = submitButton(`Зберегти: ${group.title.toLowerCase()}`, { variant: 'secondary' });
+      const form = h('form', { class: 'stack panel', novalidate: true, 'aria-labelledby': `pf-${group.id}` },
+        h('h2', { id: `pf-${group.id}`, class: 'h3' }, group.title), sections.nodes, formError(), h('div', {}, submit));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        sections.read();
+        const errors = Object.assign({}, ...group.steps.map((s) => validateStep(s, model)));
+        if (!extended) delete errors.birth_date; // до підключення дату народження нікуди зберегти
+        if (Object.keys(errors).length) { showServerError(form, { fields: errors, message: 'Перевір виділені поля.' }); return; }
+        try {
+          const { full } = await withBusy(submit, () => persistProfile(model));
+          container.querySelector('#profile-title').textContent = model.name;
+          toast(full ? 'Профіль оновлено' : 'Збережено імʼя, місто, опис та інтереси');
+        } catch (error) { showServerError(form, error); }
+      });
+      return form;
+    };
+
+    const load = () => {
+      loading(body, 'Завантажуємо профіль', 2);
+      loadLookups()
+        .then((lookups) => mount(body, GROUPS.map((g) => sectionForm(g, lookups))))
+        .catch((error) => mount(body, errorState(error, load)));
+    };
+    load();
   },
 };
 

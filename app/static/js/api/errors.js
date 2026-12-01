@@ -32,6 +32,7 @@ function kindFor(status) {
   if (status === 409) return 'conflict';
   if (status === 422 || status === 400) return 'validation';
   if (status === 429) return 'rate_limited';
+  if (status === 501) return 'unavailable';
   if (status >= 500) return 'server';
   return 'unknown';
 }
@@ -83,7 +84,16 @@ function cleanServerMessage(msg) {
 }
 
 /** Перетворює тіло відповіді з помилкою на ApiError. */
+/**
+ * Маршрут ще не підключено на сервері: FastAPI відповідає типовим англійським 404 «Not Found» або
+ * 405 «Method Not Allowed». Власні 404 застосунку мають українське повідомлення, тож їх не сплутати.
+ */
+export const isRouteMissing = (status, data) => (status === 404 && data?.detail === 'Not Found') || (status === 405 && data?.detail === 'Method Not Allowed');
+
+export const UNAVAILABLE_MESSAGE = 'Ця функція ще підключається на сервері. Спробуй пізніше.';
+
 export function toApiError(status, data = {}, headers = null) {
+  if (isRouteMissing(status, data)) return new ApiError(status, UNAVAILABLE_MESSAGE, {}, { kind: 'unavailable' });
   const retryAfterRaw = headers?.get?.('Retry-After');
   const retryAfter = retryAfterRaw && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : null;
   const detail = data?.detail;

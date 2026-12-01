@@ -1,0 +1,220 @@
+// Чиста модель анкети, профілю й соціальних списків (без DOM) — тестується через `node --test`.
+// Форма payload відповідає `ProfileUpdate` у app/profiles.py гілки feature/profiles-onboarding.
+// Коди статі й формату — пропозиція frontend: сервер приймає довільний код до 32 символів, домен ще не погоджено.
+
+export const GENDERS = [
+  { value: 'female', label: 'Жінка' },
+  { value: 'male', label: 'Чоловік' },
+  { value: 'other', label: 'Інше' },
+];
+export const FORMATS = [
+  { value: 'offline', label: 'Наживо' },
+  { value: 'online', label: 'Онлайн' },
+  { value: 'mixed', label: 'Як вийде' },
+];
+/** Прапорці видимості профілю (`ProfileVisibility`) з поясненнями. Типові значення — як на сервері. */
+export const VISIBILITY = [
+  { key: 'show_age', label: 'Вік', hint: 'Показуємо лише повні роки, не дату народження.', default: false },
+  { key: 'show_gender', label: 'Стать', default: false },
+  { key: 'show_district', label: 'Район', default: false },
+  { key: 'show_interests', label: 'Інтереси', default: true },
+  { key: 'show_goals', label: 'Цілі', default: false },
+  { key: 'show_preferences', label: 'Уподобання', hint: 'Без цього тебе не знайдуть за розміром групи, часом, бюджетом чи форматом.', default: false },
+  { key: 'show_history', label: 'Історія планів', default: false },
+  { key: 'show_photos', label: 'Фото', default: false },
+];
+
+/** Сім кроків анкети (FR-007). Крок `account` — лише для гостя. */
+export const STEPS = [
+  { id: 'about', title: 'Про тебе' },
+  { id: 'goals', title: 'Навіщо тобі LinkUp' },
+  { id: 'interests', title: 'Інтереси' },
+  { id: 'company', title: 'Яка компанія' },
+  { id: 'schedule', title: 'Коли й де' },
+  { id: 'profile', title: 'Профіль і приватність' },
+  { id: 'account', title: 'Акаунт' },
+];
+
+const defaultVisibility = () => Object.fromEntries(VISIBILITY.map((v) => [v.key, v.default]));
+const defaultPreferences = () => ({
+  district_id: null, age_min: null, age_max: null, group_min: null, group_max: null,
+  time_from: null, time_to: null, budget_max: null, activity_format: null,
+});
+
+export function emptyProfile() {
+  return {
+    name: '', bio: '', city: '', birth_date: null, gender: null, photo_key: null,
+    interest_ids: [], goal_ids: [], preferred_category_ids: [],
+    preferences: defaultPreferences(), visibility: defaultVisibility(), onboarding_completed: false,
+  };
+}
+
+const ids = (list) => (Array.isArray(list)
+  ? list.map((x) => (x && typeof x === 'object' ? x.id : x)).filter((x) => Number.isInteger(x) && x > 0)
+  : []);
+
+/**
+ * Модель з відповіді GET /api/me. Розширені поля (`read_profile`) додаються сервером адитивно; поки їх немає,
+ * лишаються типові значення, а інтереси беруться зі старого `interests: [{id,name}]`.
+ */
+export function profileFromServer(me = {}) {
+  const base = emptyProfile();
+  return {
+    ...base,
+    name: me.name ?? '', bio: me.bio ?? '', city: me.city ?? '',
+    birth_date: me.birth_date ?? null, gender: me.gender ?? null, photo_key: me.photo_key ?? null,
+    interest_ids: me.interest_ids ? ids(me.interest_ids) : ids(me.interests),
+    goal_ids: ids(me.goal_ids), preferred_category_ids: ids(me.preferred_category_ids),
+    preferences: { ...base.preferences, ...(me.preferences || {}) },
+    visibility: { ...base.visibility, ...(me.visibility || {}) },
+    onboarding_completed: Boolean(me.onboarding_completed),
+  };
+}
+
+/** Чи повертає сервер розширений профіль (read_profile). До інтеграції backend — false. */
+export const hasExtendedProfile = (me) => Boolean(me && typeof me === 'object' && 'visibility' in me && 'preferences' in me);
+
+const intOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.trunc(Number(v)));
+const timeOrNull = (v) => (typeof v === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(v) ? v.slice(0, 5) : null);
+const textOrNull = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const isBlank = (v) => v === '' || v === null || v === undefined;
+
+/** Payload для PUT /api/me/onboarding (`ProfileUpdate`, extra=forbid): лише відомі поля. */
+export function toProfilePayload(m) {
+  const p = m.preferences || {};
+  const budget = isBlank(p.budget_max) ? null : Number(p.budget_max);
+  return {
+    name: String(m.name || '').trim(),
+    bio: String(m.bio || '').trim(),
+    birth_date: textOrNull(m.birth_date),
+    gender: textOrNull(m.gender),
+    photo_key: m.photo_key || null,
+    interest_ids: [...new Set(ids(m.interest_ids))],
+    goal_ids: [...new Set(ids(m.goal_ids))],
+    preferred_category_ids: [...new Set(ids(m.preferred_category_ids))],
+    preferences: {
+      district_id: intOrNull(p.district_id), age_min: intOrNull(p.age_min), age_max: intOrNull(p.age_max),
+      group_min: intOrNull(p.group_min), group_max: intOrNull(p.group_max),
+      time_from: timeOrNull(p.time_from), time_to: timeOrNull(p.time_to),
+      budget_max: Number.isFinite(budget) && budget >= 0 ? Math.round(budget * 100) / 100 : null,
+      activity_format: textOrNull(p.activity_format),
+    },
+    visibility: Object.fromEntries(VISIBILITY.map((v) => [v.key, Boolean(m.visibility?.[v.key])])),
+  };
+}
+
+/** Сумісний payload для чинного PUT /api/me, поки розширений маршрут не підключено. */
+export function legacyPayload(m) {
+  return {
+    name: String(m.name || '').trim(), city: String(m.city || '').trim(), bio: String(m.bio || '').trim(),
+    interest_ids: [...new Set(ids(m.interest_ids))],
+  };
+}
+
+/** Повні роки на дату `today`; 29.02 у невисокосний рік рахується з 1 березня, як на сервері. */
+export function ageOn(birthDate, today = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate || '');
+  if (!m) return null;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const ty = today.getFullYear(); const tm = today.getMonth() + 1; const td = today.getDate();
+  let age = ty - y;
+  if (tm < mo || (tm === mo && td < d)) age -= 1;
+  return age >= 0 ? age : null;
+}
+
+export const isoDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/**
+ * Клієнтська перевірка кроку (для зручності; остаточна — на сервері). Повертає { поле: повідомлення }.
+ * Ключі збігаються з атрибутом name у формі, щоб помилка показувалась біля поля.
+ */
+export function validateStep(stepId, m, { today = new Date() } = {}) {
+  const errors = {};
+  const p = m.preferences || {};
+  const range = (lo, hi, field, msg) => {
+    if (!isBlank(lo) && !isBlank(hi) && Number(lo) > Number(hi)) errors[field] = msg;
+  };
+  if (stepId === 'about') {
+    const name = String(m.name || '').trim();
+    if (name.length < 2) errors.name = 'Імʼя — щонайменше 2 символи.';
+    else if (name.length > 80) errors.name = 'Імʼя — не більше 80 символів.';
+    if (!m.birth_date) errors.birth_date = 'Вкажи дату народження: вона потрібна для завершеної анкети.';
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(m.birth_date) || m.birth_date > isoDate(today)) errors.birth_date = 'Дата народження не може бути в майбутньому.';
+  }
+  if (stepId === 'company') {
+    range(p.age_min, p.age_max, 'age_max', 'Верхня межа віку має бути не меншою за нижню.');
+    range(p.group_min, p.group_max, 'group_max', 'Найбільша група має бути не меншою за найменшу.');
+  }
+  if (stepId === 'schedule') {
+    if (Boolean(p.time_from) !== Boolean(p.time_to)) errors.time_to = 'Вкажи обидві межі часу або жодної.';
+    if (!isBlank(p.budget_max) && !(Number(p.budget_max) >= 0)) errors.budget_max = 'Бюджет не може бути відʼємним.';
+  }
+  if (stepId === 'profile' && String(m.bio || '').length > 1000) errors.bio = 'Максимум 1000 символів.';
+  return errors;
+}
+
+/** Параметри GET /api/users. Масиви — повтором ключа (FastAPI list[int]); порожні фільтри не надсилаються. */
+export function peopleParams(filters = {}, offset = 0, limit = 20) {
+  const out = new URLSearchParams();
+  const q = String(filters.q || '').trim().slice(0, 100);
+  if (q) out.set('q', q);
+  for (const key of ['age_min', 'age_max', 'district_id', 'group_size']) {
+    const v = intOrNull(filters[key]);
+    if (v !== null) out.set(key, String(v));
+  }
+  for (const key of ['interest_ids', 'goal_ids', 'category_ids']) for (const id of ids(filters[key])) out.append(key, String(id));
+  const at = timeOrNull(filters.at_time);
+  if (at) out.set('at_time', at);
+  if (!isBlank(filters.budget) && Number(filters.budget) >= 0) out.set('budget', String(Number(filters.budget)));
+  const format = textOrNull(filters.activity_format);
+  if (format) out.set('activity_format', format);
+  out.set('limit', String(limit));
+  out.set('offset', String(Math.max(0, Math.trunc(Number(offset)) || 0)));
+  return out;
+}
+
+/** Стан стосунків з людиною за списками GET /api/friendships і GET /api/me/blocks. */
+export function relationTo(userId, { friendships = [], blocks = [] } = {}) {
+  if (blocks.some((b) => b.user_id === userId)) return 'blocked';
+  const f = friendships.find((x) => x.user_id === userId);
+  if (!f) return 'none';
+  if (f.status === 'accepted') return 'friends';
+  if (f.status === 'pending') return f.outgoing ? 'outgoing' : 'incoming';
+  return 'none';
+}
+
+/** Розкладає GET /api/friendships на вкладки. */
+export function splitFriendships(items = []) {
+  return {
+    friends: items.filter((f) => f.status === 'accepted'),
+    incoming: items.filter((f) => f.status === 'pending' && !f.outgoing),
+    outgoing: items.filter((f) => f.status === 'pending' && f.outgoing),
+  };
+}
+
+export const LVIV_CENTER = { lat: 49.8419, lon: 24.0315 };
+export const RADIUS_STEPS = [1, 2, 3, 5, 10, 20];
+
+/**
+ * Параметри радіусного пошуку. Координати округлюються до ~100 м (3 знаки): точна позиція людини
+ * не потрібна каталогу й не повинна потрапляти в журнали. null — некоректний центр чи радіус.
+ */
+export function nearbyParams({ lat, lon, radius_km }, offset = 0, limit = 20) {
+  if ([lat, lon, radius_km].some(isBlank)) return null;
+  const la = Number(lat); const lo = Number(lon); const r = Number(radius_km);
+  if (!Number.isFinite(la) || !Number.isFinite(lo) || la < -90 || la > 90 || lo < -180 || lo > 180) return null;
+  if (!Number.isFinite(r) || r <= 0 || r > 50) return null;
+  const out = new URLSearchParams({ sort: 'distance', lat: la.toFixed(3), lon: lo.toFixed(3), radius_km: String(r) });
+  out.set('limit', String(limit));
+  out.set('offset', String(Math.max(0, Math.trunc(Number(offset)) || 0)));
+  return out;
+}
+
+/** Чи підтримує сервер радіусний пошук: кожен елемент має `distance_km` (інакше параметри проігноровано). */
+export const supportsDistance = (items) => Array.isArray(items) && items.length > 0 && items.every((i) => typeof i?.distance_km === 'number');
+
+export function formatDistance(km) {
+  if (typeof km !== 'number' || !Number.isFinite(km) || km < 0) return '';
+  if (km < 1) return `${Math.max(10, Math.round(km * 100) * 10)} м`;
+  return `${km.toFixed(km < 10 ? 1 : 0).replace('.', ',')} км`;
+}
