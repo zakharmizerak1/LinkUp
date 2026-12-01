@@ -18,6 +18,8 @@ import { profilePage } from './js/pages/profile.js';
 import { myActivitiesPage } from './js/pages/my-activities.js';
 import { renderChatPage } from './js/pages/chats.js';
 import { adminPage } from './js/pages/admin.js';
+import { peoplePage } from './js/pages/people.js';
+import { friendsPage } from './js/pages/friends.js';
 import { renderOnboarding } from './js/pages/onboarding.js';
 import { renderAuth } from './js/pages/auth.js';
 
@@ -28,6 +30,8 @@ route('/profile', profilePage);
 route('/my-activities', myActivitiesPage);
 route('/chats', { title: 'Повідомлення', render: renderChatPage });
 route('/admin', adminPage);
+route('/people', peoplePage);
+route('/friends', friendsPage);
 // Пряма адреса плану; ID обмежено як на сервері (додатне ціле).
 routePattern(/^\/activities\/(?<id>[1-9]\d{0,9})$/, { title: 'План', render: (container, ctx) => renderActivity(container, Number(ctx.params.id)) });
 route('/welcome', {

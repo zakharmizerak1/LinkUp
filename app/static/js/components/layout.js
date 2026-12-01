@@ -31,6 +31,7 @@ function navItems() {
     { href: '/', label: 'Головна', icon: 'house' },
     { href: '/explore', label: 'Плани', icon: 'compass' },
     signedIn ? { href: '/my-activities', label: 'Мої плани', icon: 'clipboard-list' } : null,
+    signedIn ? { href: '/people', label: 'Люди', icon: 'users' } : null,
     signedIn ? { href: '/chats', label: 'Чати', icon: 'message-circle' } : null,
     { href: '/how', label: 'Як це працює', icon: 'info', desktopOnly: true },
     isAdmin() ? { href: '/admin', label: 'Адмін', icon: 'shield-check', desktopOnly: true } : null,
@@ -49,7 +50,9 @@ function themeButton() {
 function userMenu(me) {
   const list = h('div', { class: 'menu-list', id: 'user-menu', hidden: true },
     h('a', { href: '/profile' }, icon('user'), 'Мій профіль'),
-    h('a', { href: '/welcome' }, icon('sparkles'), 'Мої інтереси'),
+    h('a', { href: '/people' }, icon('users'), 'Люди'),
+    h('a', { href: '/friends' }, icon('user-check'), 'Друзі'),
+    h('a', { href: '/welcome' }, icon('sparkles'), 'Анкета'),
     isAdmin() ? h('a', { href: '/admin' }, icon('shield-check'), 'Адмін-панель') : null,
     h('div', { class: 'menu-sep', role: 'presentation' }),
     h('button', { type: 'button', dataset: { action: 'logout' } }, icon('log-out'), 'Вийти'));

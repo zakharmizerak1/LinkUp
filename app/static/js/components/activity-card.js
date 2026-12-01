@@ -1,5 +1,6 @@
-// Картка плану. Уся картка — одне посилання на деталі (/explore?activity=ID).
+// Картка плану. Уся картка — одне посилання на деталі (/activities/ID).
 // Приватність (SEC-004): у картці немає імен учасників і точного місця — лише місто, категорія, час і кількість.
+import { noteActivityShape } from './activity-form.js';
 import { h, icon } from '../core/dom.js';
 import { count, dateStamp, formatTime, formatDate, initials } from '../core/format.js';
 
@@ -19,6 +20,7 @@ export function spotsLabel(activity) {
 }
 
 export function activityCard(activity, { headingLevel = 'h3' } = {}) {
+  noteActivityShape(activity);
   const stamp = dateStamp(activity.starts_at);
   const spots = spotsLabel(activity);
   const full = activity.spots_left <= 0;
