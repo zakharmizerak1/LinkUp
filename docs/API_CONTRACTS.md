@@ -13,15 +13,15 @@
 | `POST /api/auth/logout-all` | Власник сесії | — | — | 200 Health; відкликає всі сесії користувача | 401 авторизація; 403 CSRF | `POST /api/auth/logout-all` |
 | `GET /api/auth/session` | Будь-хто | — | — | 200 Session; гість отримує `authenticated:false` без 401; оновлює CSRF-cookie | — | `GET /api/auth/session` |
 | `POST /api/me/password` | Власник сесії | — | PasswordIn | 200 Health; відкликає інші сесії, для cookie-клієнта видає нову | 400 поточний пароль; 401 авторизація; 403 CSRF; 422 валідація або той самий пароль; 429 ліміт | `POST /api/me/password` |
-| `GET /api/me` | Власник токена | — | — | 200 User | 401 авторизація | `GET /api/me` |
+| `GET /api/me` | Власник сесії | — | — | 200 User + OwnerProfile | 401 авторизація | `GET /api/me` |
 | `PUT /api/me` | Власник токена | — | ProfileIn | 200 User | 400 interest_id; 401 авторизація; 422 валідація | `PUT /api/me` |
-| `GET /api/users/{user_id}` | Будь-хто | user_id: int | — | 200 PublicUser | 404 профіль; 422 параметр | `GET /api/users/2` |
+| `GET /api/users/{user_id}` | Авторизований користувач | user_id: int | — | 200 ProfileCard | 401 авторизація; 404 недоступний профіль; 422 параметр | `GET /api/users/2` |
 | `GET /api/categories` | Будь-хто | — | — | 200 Lookup[] | — | `GET /api/categories` |
 | `GET /api/interests` | Будь-хто | — | — | 200 Lookup[] | — | `GET /api/interests` |
 | `GET /api/districts` | Будь-хто | — | — | 200 Lookup[] | — | `GET /api/districts` |
-| `GET /api/activities` | Будь-хто, токен додає власний стан заявки | city, category_id, category_ids, from_date, to_date, q, spots, max_budget, параметри сторінки | — | 200 Activity[] або Page<Activity> | 422 фільтр | `GET /api/activities?category_ids=2&category_ids=3&spots=true` |
+| `GET /api/activities` | Будь-хто, токен додає власний стан заявки | city, category_id, category_ids, from_date, to_date, q, spots, max_budget, sort, lat, lon, radius_km, параметри сторінки | — | 200 Activity[] або Page<Activity> | 422 фільтр | `GET /api/activities?category_ids=2&category_ids=3&spots=true` |
 | `POST /api/activities` | Користувач | — | ActivityIn | 201 Activity з requests | 400 категорія, район або дата; 401 авторизація; 422 валідація | `POST /api/activities` |
-| `GET /api/activities/{activity_id}` | Будь-хто для відкритої чи завершеної. Скасовану читають організатор та учасники зафіксованого складу | activity_id: int | — | 200 Activity, з requests для організатора | 404 активність; 422 параметр | `GET /api/activities/12` |
+| `GET /api/activities/{activity_id}` | Публічна доступна всім з урахуванням блокування. Приватна доступна організатору, активним прийнятим учасникам і чинним запрошеним. Скасована доступна організатору та активним прийнятим учасникам | activity_id: int | — | 200 Activity, з requests для організатора | 404 активність; 422 параметр | `GET /api/activities/12` |
 | `PUT /api/activities/{activity_id}` | Організатор відкритої майбутньої активності | activity_id: int | ActivityIn | 200 Activity з requests | 400 дата, довідник чи місткість; 401/403 доступ; 404 активність; 409 стан; 422 валідація | `PUT /api/activities/12` |
 | `DELETE /api/activities/{activity_id}` | Організатор | activity_id: int | — | 204 без тіла | 401/403 доступ; 404 активність; 409 стан; 422 параметр | `DELETE /api/activities/12` |
 | `POST /api/activities/{activity_id}/complete` | Організатор після початку | activity_id: int | — | 204 без тіла | 401/403 доступ; 404 активність; 409 час або стан; 422 параметр | `POST /api/activities/12/complete` |
@@ -69,13 +69,13 @@
   "PasswordIn": {"current_password":"<поточний>","new_password":"<щонайменше 10 символів>"},
   "Auth": {"user":{"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","bio":"","role":"user","interests":[{"id":1,"name":"Спорт"}]}},
   "User": {"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","bio":"","role":"user","interests":[{"id":1,"name":"Спорт"}]},
-  "PublicUser": {"id":2,"name":"Олена","city":"Львів","bio":"","interests":["Спорт"]},
+  "ProfileCard": {"id":2,"name":"Олена","bio":"","age":null,"district_id":null},
   "Lookup": {"id":2,"name":"Прогулянки"},
   "Activity": {
     "id":12,"title":"Вечірня прогулянка","description":"","category":{"id":2,"name":"Прогулянки"},
     "city":"Львів","location":"Центр","starts_at":"2027-01-20T16:00:00Z","max_participants":4,
     "participant_count":1,"spots_left":3,"host":{"id":2,"name":"Олена","city":"Львів"},
-    "my_request_status":null,"my_request_id":null,"details_visible":true,"status":"open","district_id":null,"budget":0,"latitude":49.84,"longitude":24.03,
+    "my_request_status":null,"my_request_id":null,"details_visible":true,"status":"open","visibility":"public","district_id":null,"budget":0,"latitude":49.84,"longitude":24.03,
     "age_min":null,"age_max":null,"activity_format":null,"participants":[{"id":2,"name":"Олена","city":"Львів","role":"host"}],
     "requests":[{"id":90,"status":"pending","message":"Є вільний вечір","user":{"id":3,"name":"Марко","city":"Львів"}}]
   },
@@ -87,7 +87,7 @@
 }
 ```
 
-`RequestHistory` має поля `id`, `status`, `message`, `created_at`, `activity` (повний Activity без requests). `Chat` має `conversation_id`, `activity` (Activity без requests), `last_message` (null або `{"body":"До зустрічі!","created_at":"2027-01-19T16:15:00Z","sender_id":2}`). Позначення `[]` означає масив відповідних об’єктів. Учасники мають `role` host чи participant, `status` активності — open, completed, cancelled. `requests` додається лише на зазначених маршрутах.
+`RequestHistory` має поля `id`, `status`, `message`, `created_at`, `activity` (повний Activity без requests). `Chat` має `conversation_id`, `activity` (Activity без requests або null за правилами блокування), `last_message` (null або `{"body":"До зустрічі!","created_at":"2027-01-19T16:15:00Z","sender_id":2}`). Позначення `[]` означає масив відповідних об’єктів. Учасники мають `role` host чи participant, `status` активності — open, completed, cancelled. `requests` додається лише на зазначених маршрутах.
 
 ## Приватність активностей
 
@@ -120,10 +120,15 @@
 
 ## Соціальний пакет і геопошук
 
-Перелічені маршрути заплановані. Серверні операції, умови видимості та залежності описані в [соціальному пакеті](SOCIAL_PACKAGE.md). Усі нові маршрути вимагають автентифікації. Для списків використовуються `offset`, `limit` і відповідь `{items, next_offset}`.
+Перелічені маршрути реалізовані в інтеграційній гілці. Усі вимагають автентифікації, крім довідника цілей. Для cookie-сесій діють чинні заголовки CSRF. Для списків використовуються `offset`, `limit` і відповідь `{items, next_offset}`.
 
 | Метод і шлях | Вхід і відповідь |
 | --- | --- |
+| GET /api/me/profile | 200 `OwnerProfile`. |
+| PUT /api/me/profile | Повна заміна полів `ProfileUpdate`, 200 `OwnerProfile`. |
+| PUT /api/me/onboarding | `ProfileUpdate` з обов’язковою датою народження, 200 `OwnerProfile` зі станом `onboarding_completed: true`. |
+| GET /api/goals | Публічний довідник `[{id, name}]`. Категорії та інтереси — чинні `GET /api/categories` і `GET /api/interests`. |
+| GET /api/users | `q`, `age_min`, `age_max`, `district_id`, повторювані `interest_ids`, `goal_ids`, `category_ids`, `group_size`, `at_time` у місцевому часі, `budget`, `activity_format`, параметри сторінки. 200 `Page<ProfileCard>`. |
 | GET /api/me/blocks | Список `{user_id, created_at}` для власних блокувань. |
 | PUT /api/me/blocks/{user_id} · DELETE /api/me/blocks/{user_id} | Порожнє тіло, 204. Повтор ідемпотентний, самоблокування — 422. |
 | GET /api/friendships | Список `{user_id, status, outgoing}` для очікуваної або прийнятої дружби. |
@@ -132,9 +137,18 @@
 | DELETE /api/friendships/{user_id} | Видалення прийнятої дружби, 204. |
 | GET /api/me/favorites | Доступні картки `{id, title, starts_at}`. |
 | PUT /api/me/favorites/{activity_id} · DELETE /api/me/favorites/{activity_id} | Порожнє тіло, 204. Додавання вимагає доступу до активності. |
+| GET /api/activities/{id}/invitations | Лише організатор. 200 `Page<{user_id,created_at}>` чинних запрошень, 404 для решти. |
 | PUT /api/activities/{id}/invitations/{user_id} · DELETE /api/activities/{id}/invitations/{user_id} | Дія організатора, порожнє тіло, 204. |
 | GET /api/users/{id} | Дозволена проєкція `{id, name, bio, age, district_id}`, вік і район можуть бути null. |
 | GET /api/recommendations/users | Рекомендації `{id, name, common_interests, match_percent}`. |
-| GET /api/activities з `sort=distance` | Потрібні `lat`, `lon`, `radius_km`. Видача `{id, title, starts_at, distance_km}` лише для доступних точних локацій. |
+| GET /api/activities з координатами | Потрібні разом `lat`, `lon`, `radius_km`. 200 `Page<Activity>` з додатковим числом `distance_km` лише для доступних точних локацій. `sort=distance` сортує за відстанню, часом, ID. Інакше за часом та ID. |
+| GET /api/chats/direct | 200 `Page<{conversation_id,user_id,name}>` для чинних друзів. |
+| POST /api/chats/direct | `{user_id}` → 200 `{conversation_id,user_id}`. Ідемпотентно відкриває чат між друзями. |
+| GET /api/chats/direct/{id}/messages | `limit` 1–200, типово 100. 200 список останніх повідомлень у хронологічному порядку. |
+| POST /api/chats/direct/{id}/messages | `{body}` 1–2000 символів після перевірки, 201 `{id,body,created_at,sender:{id,name}}`. |
 
-Майбутній HTTP-адаптер має віддавати 404 для відсутньої або недоступної цілі, 409 для конфлікту переходу і 422 для хибних параметрів. Виконавець дії визначається на сервері з автентифікованого запиту.
+`ProfileUpdate` приймає `name` (обов’язкове), `bio`, `birth_date` (YYYY-MM-DD), `gender`, `photo_key`, масиви `interest_ids`, `goal_ids`, `preferred_category_ids`, об’єкти `preferences` і `visibility`. У `preferences` доступні `district_id`, `age_min`, `age_max`, `group_min`, `group_max`, `time_from`, `time_to`, `budget_max`, `activity_format`. У `visibility` доступні булеві `show_age`, `show_gender`, `show_district`, `show_interests`, `show_goals`, `show_preferences`, `show_history`, `show_photos`. Типово ввімкнено `show_interests`. `OwnerProfile` додає `onboarding_completed` і повертає всі поля власнику. Грошові значення вподобань серіалізуються числами. `gender` приймає `female`, `male`, `other` або null. `activity_format` для активностей, уподобань і пошуку приймає `offline`, `online`, `mixed` або null. Нові записи використовують ці коди, історичні значення в БД зберігаються. Поточна картка іншого користувача містить тільки ім’я, опис, дозволені вік і район та ID. Інтереси беруть участь у пошуку й рекомендаціях лише за відповідного прапорця.
+
+`ActivityIn` приймає `visibility` зі значеннями `public` або `private`. Для створення типове `public`, редагування без параметра зберігає чинне значення. Запрошення не займає місця й не відкриває геопошук або груповий чат. Групові маршрути лишаються під `/api/chats/{id}/messages`. У спільному груповому чаті приховуються повідомлення між заблокованими сторонами. Щоб включити чат без доступної картки після блокування організатора, запитай `GET /api/chats?include_restricted=true`. У такому записі `activity: null`. Старі клієнти отримують лише записи з карткою. Особисті й групові ID належать різним просторам маршрутів. Розблокування не відновлює дружбу або запрошення.
+
+Помилки містять локалізований `detail` і машинний `code`. Основні коди — `auth_required` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `validation_error` або `self_action` (422), `rate_limited` (429). Помилки полів містять `fields` з ключами на кшталт `birth_date`, `preferences.age_max`. Коди CSRF лишаються `csrf_origin` та `csrf_token`. Приклади: `PUT /api/me/onboarding` з `{"name":"Олена","birth_date":"2000-01-01","interest_ids":[1]}`, `POST /api/chats/direct` з `{"user_id":7}` → `{"conversation_id":3,"user_id":7}`. Опорні координати вилучаються з журналу доступу Uvicorn. Для окремого reverse proxy потрібне відповідне налаштування його журналу. Чинна політика браузера забороняє автоматичний доступ до геолокації. Сервер приймає координати, які користувач задає вручну.
