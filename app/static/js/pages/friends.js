@@ -6,7 +6,7 @@ import { getState } from '../core/store.js';
 import { friendships as friendshipsApi, blocks as blocksApi, users as usersApi } from '../api/endpoints.js';
 import { readPage, pageParams } from '../api/pagination.js';
 import { loadMore } from '../components/load-more.js';
-import { loading, doneLoading, emptyState, errorState, unavailableState } from '../components/states.js';
+import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { relationActions } from '../components/social-actions.js';
 import { splitFriendships } from '../core/social-model.js';
 import { initials, formatShortDate } from '../core/format.js';
@@ -80,9 +80,7 @@ export const friendsPage = {
           : emptyState({ iconName, title, text, action: tab.id === 'friends' ? h('a', { class: 'btn btn-secondary', href: '/people' }, 'До людей') : null, headingLevel: 'h2' }));
       } catch (error) {
         doneLoading(panel);
-        mount(panel, error?.kind === 'unavailable'
-          ? unavailableState({ title: 'Друзі скоро зʼявляться', text: 'Запити в друзі й блокування ще підключаються на сервері. Інтерфейс уже готовий.' })
-          : errorState(error, load));
+        mount(panel, errorState(error, load));
       }
     };
 

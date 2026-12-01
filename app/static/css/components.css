@@ -437,3 +437,21 @@ tr:last-child td { border-bottom: 0; }
 .nearby { margin-block-start: var(--space-3); }
 .btn.is-saved { color: var(--color-danger); }
 .btn.is-saved .icon { fill: currentColor; }
+
+/* Схематична карта (SVG без тайлів) і групи чатів */
+.view-toggle { display: flex; justify-content: flex-end; }
+.map-frame { position: relative; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); overflow: hidden; }
+.map-canvas { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 1; max-block-size: 70vh; touch-action: none; cursor: grab; }
+.map-grid line { stroke: var(--color-line); stroke-width: 0.02; }
+.map-radius { fill: var(--color-primary-soft); fill-opacity: 0.35; stroke: var(--color-primary); stroke-width: 0.04; stroke-dasharray: 0.15 0.1; }
+.map-center circle { fill: var(--color-text-muted); }
+.map-center text { font-size: 0.32px; fill: var(--color-text-muted); }
+.map-marker { cursor: pointer; outline: none; }
+.map-marker circle { fill: var(--color-primary); stroke: var(--color-surface); stroke-width: 0.06; }
+.map-marker text { font-size: 0.3px; font-weight: 700; fill: #fff; text-anchor: middle; pointer-events: none; }
+.map-marker:focus-visible circle, .map-marker:hover circle { stroke: var(--color-text); stroke-width: 0.1; }
+.map-controls { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); display: flex; gap: var(--space-1); }
+.map-popup { position: absolute; inset-inline: var(--space-2); inset-block-end: var(--space-2); display: grid; gap: var(--space-1); padding: var(--space-3); max-inline-size: 22rem; }
+.map-popup[hidden] { display: none; }
+.map-list { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: var(--space-1); }
+.chat-group-title { margin: var(--space-2) 0 0; font-size: var(--text-small); font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }

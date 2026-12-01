@@ -18,28 +18,28 @@ export const me = {
   get: () => api('/me'),
   update: (data) => api('/me', json('PUT', data)),
   changePassword: (data) => api('/me/password', json('POST', data)),
-  /** Заплановано: повний профіль (`ProfileUpdate`, app/profiles.py). До підключення — ApiError kind 'unavailable'. */
-  saveProfile: (data) => api('/me/onboarding', json('PUT', data)),
+  /** Повна заміна профілю (`ProfileUpdate`) → OwnerProfile. */
+  saveProfile: (data) => api('/me/profile', json('PUT', data)),
+  /** Те саме з обовʼязковою датою народження; позначає анкету завершеною. */
+  completeOnboarding: (data) => api('/me/onboarding', json('PUT', data)),
 };
 
 export const lookups = {
   categories: () => api('/categories'),
   interests: () => api('/interests'),
   districts: () => api('/districts'),
-  /** Заплановано (NEXT_DATABASE_PACKAGE, пакет 1): довідник цілей. */
   goals: () => api('/goals'),
 };
 
 export const users = {
   get: (id) => api(`/users/${encodeURIComponent(id)}`, { key: `user-${id}` }),
-  /** Заплановано: GET /api/users з фільтрами й Page<{id,name,bio,age,district_id}>. */
+  /** GET /api/users з фільтрами → Page<ProfileCard {id,name,bio,age,district_id}>. */
   search: (params) => api(`/users?${params}`, { key: 'people-search' }),
-  /** Заплановано: Page<{id,name,common_interests,match_percent}>. */
+  /** Page<{id,name,common_interests: число,match_percent}>. */
   recommended: (params) => api(`/recommendations/users${params?.toString() ? `?${params}` : ''}`),
 };
 
-// Соціальний пакет (docs/SOCIAL_PACKAGE.md, API_CONTRACTS «Соціальний пакет і геопошук» у feature/profiles-onboarding).
-// Усі маршрути нижче заплановані; клієнт показує стан «ще підключається», доки сервер відповідає типовим 404.
+// Соціальний пакет (docs/SOCIAL_PACKAGE.md, API_CONTRACTS «Соціальний пакет і геопошук»). Усі маршрути вимагають входу.
 const uid = (id) => encodeURIComponent(id);
 
 export const friendships = {
@@ -63,6 +63,8 @@ export const favorites = {
 };
 
 export const invitations = {
+  /** Лише організатор: Page<{user_id, created_at}> чинних запрошень. */
+  list: (activityId, params) => api(`/activities/${uid(activityId)}/invitations${params?.toString() ? `?${params}` : ''}`),
   add: (activityId, userId) => api(`/activities/${uid(activityId)}/invitations/${uid(userId)}`, { method: 'PUT' }),
   remove: (activityId, userId) => api(`/activities/${uid(activityId)}/invitations/${uid(userId)}`, { method: 'DELETE' }),
 };
@@ -92,7 +94,12 @@ export const my = {
 };
 
 export const chats = {
-  list: () => api('/chats'),
+  /** include_restricted=true — разом із чатами, картка яких прихована після блокування (activity: null). */
+  list: (params) => api(`/chats${params?.toString() ? `?${params}` : ''}`),
+  direct: (params) => api(`/chats/direct${params?.toString() ? `?${params}` : ''}`),
+  openDirect: (userId) => api('/chats/direct', json('POST', { user_id: userId })),
+  directMessages: (id) => api(`/chats/direct/${encodeURIComponent(id)}/messages`, { key: `direct-${id}` }),
+  directSend: (id, body) => api(`/chats/direct/${encodeURIComponent(id)}/messages`, json('POST', { body })),
   messages: (id) => api(`/chats/${encodeURIComponent(id)}/messages`, { key: `chat-${id}` }),
   send: (id, body) => api(`/chats/${encodeURIComponent(id)}/messages`, json('POST', { body })),
 };

@@ -98,7 +98,8 @@ async def security_headers(request:Request,call_next):
     response.headers["X-Content-Type-Options"]="nosniff"
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
+    # Геолокація лише для власного джерела й лише за явною дією користувача (браузер питає дозвіл); стороннім фреймам заборонено.
+    response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=(self)"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/"):

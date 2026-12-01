@@ -14,7 +14,7 @@ import { buildSections } from '../components/profile-sections.js';
 import { loading, errorState } from '../components/states.js';
 import { toast, toastError } from '../components/toast.js';
 import { signInGate } from './gate.js';
-import { profileFromServer, hasExtendedProfile, validateStep, ageOn } from '../core/social-model.js';
+import { profileFromServer, validateStep, ageOn } from '../core/social-model.js';
 
 const GROUPS = [
   { id: 'main', title: 'Основне', sections: ['about', 'profile'], steps: ['about', 'profile'] },
@@ -28,7 +28,6 @@ export const profilePage = {
   render(container) {
     const { me } = getState();
     if (!me) { signInGate(container, 'Твій профіль', 'Увійди, щоб редагувати профіль.'); return; }
-    const extended = hasExtendedProfile(me);
     const model = profileFromServer(me);
     const age = ageOn(model.birth_date);
     const body = h('div', { class: 'stack' });
@@ -38,8 +37,7 @@ export const profilePage = {
         h('div', {}, h('h1', { id: 'profile-title' }, me.name),
           h('p', {}, age !== null ? `${age} р. · ` : '', 'Що бачать інші, налаштовується в розділі «Приватність». Email бачиш лише ти.'),
           h('a', { class: 'btn btn-ghost btn-sm', href: `/people?user=${me.id}` }, 'Як мене бачать інші'))),
-      extended ? null : h('p', { class: 'alert alert-info', role: 'status' }, 'Розширений профіль ще підключається на сервері. Зараз зберігаються імʼя, місто, опис та інтереси; цілі, уподобання, дата народження й приватність — після підключення.'),
-      model.onboarding_completed || !extended ? null : h('p', { class: 'alert alert-info' }, 'Анкету ще не завершено. ', h('a', { href: '/welcome' }, 'Пройти анкету')),
+      model.onboarding_completed ? null : h('p', { class: 'alert alert-info' }, 'Анкету ще не завершено: без неї тебе не знайдуть у пошуку людей. ', h('a', { href: '/welcome' }, 'Пройти анкету')),
       body, securityPanel()));
 
     const sectionForm = (group, lookups) => {
@@ -51,12 +49,11 @@ export const profilePage = {
         e.preventDefault();
         sections.read();
         const errors = Object.assign({}, ...group.steps.map((s) => validateStep(s, model)));
-        if (!extended) delete errors.birth_date; // до підключення дату народження нікуди зберегти
         if (Object.keys(errors).length) { showServerError(form, { fields: errors, message: 'Перевір виділені поля.' }); return; }
         try {
-          const { full } = await withBusy(submit, () => persistProfile(model));
+          await withBusy(submit, () => persistProfile(model));
           container.querySelector('#profile-title').textContent = model.name;
-          toast(full ? 'Профіль оновлено' : 'Збережено імʼя, місто, опис та інтереси');
+          toast('Профіль оновлено');
         } catch (error) { showServerError(form, error); }
       });
       return form;

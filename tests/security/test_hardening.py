@@ -244,3 +244,11 @@ def test_foreign_keys_enforced_on_app_engine(request, tmp_path, dialect):
             ))
         if dialect == "postgresql":
             assert caught.value.orig.sqlstate == "23503"
+
+
+def test_geolocation_is_limited_to_own_origin(client):
+    """Geolocation works only for LinkUp itself (still behind the browser prompt); camera/mic stay off."""
+    policy = client.get("/").headers["Permissions-Policy"]
+    directives = {part.split("=")[0].strip(): part.split("=")[1].strip() for part in policy.split(",")}
+    assert directives == {"camera": "()", "microphone": "()", "geolocation": "(self)"}
+    assert "*" not in policy

@@ -7,7 +7,7 @@ import { activityCard, activityHref } from '../components/activity-card.js';
 import { openActivityForm, createPlanButton } from '../components/activity-form.js';
 import { confirmDialog } from '../components/dialog.js';
 import { toast, toastError } from '../components/toast.js';
-import { loading, doneLoading, emptyState, errorState, unavailableState } from '../components/states.js';
+import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { count, requestStatus, formatDate, formatTime, parseApiDate } from '../core/format.js';
 import { navigate } from '../core/router.js';
 import { signInGate } from './gate.js';
@@ -122,9 +122,7 @@ export const myActivitiesPage = {
       } catch (error) {
         if (isAborted(error) || active !== 'favorites') return;
         doneLoading(panel);
-        mount(panel, error?.kind === 'unavailable'
-          ? unavailableState({ title: 'Обране скоро запрацює', text: 'Збереження планів в обране ще підключається на сервері.' })
-          : errorState(error, showFavorites));
+        mount(panel, errorState(error, showFavorites));
       }
     };
     const show = () => (active === 'hosting' ? showHosting() : active === 'requests' ? showRequests() : showFavorites());
@@ -144,6 +142,17 @@ export const myActivitiesPage = {
     });
     panel.setAttribute('aria-labelledby', tabButtons[0].id);
 
+    const pendingIn = (list) => list.reduce((sum, a) => sum + (a.requests || []).filter((r) => r.status === 'pending').length, 0);
+    const countPendingFrom = async (offset) => {
+      let total = 0;
+      let next = offset;
+      for (let guard = 0; next !== null && guard < 40; guard += 1) {
+        const page = readPage(await my.activities(pageParams(null, next, 50)));
+        total += pendingIn(page.items);
+        next = page.next;
+      }
+      return total;
+    };
     const load = async () => {
       loading(panel, 'Завантажуємо твої плани', 3);
       try {
@@ -152,9 +161,13 @@ export const myActivitiesPage = {
         doneLoading(panel);
         const hosted = hostedPage.items;
         data = { hosted, hostedNext: hostedPage.next, requests: requestsPage.items, requestsNext: requestsPage.next };
-        const pendingTotal = hosted.reduce((s, a) => s + (a.requests || []).filter((r) => r.status === 'pending').length, 0);
-        tabButtons[0].replaceChildren('Організовую', pendingTotal ? h('span', { class: 'badge badge-warning tab-count' }, String(pendingTotal), h('span', { class: 'visually-hidden' }, ' нових заявок')) : '');
+        const setBadge = (n) => tabButtons[0].replaceChildren('Організовую', n ? h('span', { class: 'badge badge-warning tab-count' }, String(n), h('span', { class: 'visually-hidden' }, ' нових заявок')) : '');
+        setBadge(pendingIn(hosted));
         show();
+        // Лічильник охоплює всі плани, а не лише першу сторінку: решту дочитуємо у фоні сторінками по 50.
+        if (hostedPage.next !== null) {
+          countPendingFrom(hostedPage.next).then((extra) => setBadge(pendingIn(hosted.slice(0, hostedPage.items.length)) + extra)).catch(() => {});
+        }
       } catch (error) {
         if (isAborted(error)) return;
         doneLoading(panel);

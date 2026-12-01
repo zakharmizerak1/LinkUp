@@ -5,27 +5,47 @@ import { activities } from '../api/endpoints.js';
 import { openDialog } from './dialog.js';
 import { field, validate, showServerError, formError, submitButton, withBusy, clearErrors } from './form.js';
 import { kyivLocalToUtcIso, toKyivInputValue, kyivParts } from '../core/format.js';
-import { toast, toastError } from './toast.js';
+import { toast } from './toast.js';
 
-// Приватні плани (activities.visibility, SOCIAL_PACKAGE) вмикаються, коли сервер почав віддавати поле
-// `visibility`. Інакше параметр був би мовчки проігнорований і «приватний» план став би публічним.
-let visibilitySupported = false;
-/** Викликається для кожної отриманої активності: фіксує, що сервер підтримує видимість. */
-export function noteActivityShape(activity) {
-  if (activity && typeof activity === 'object' && 'visibility' in activity) visibilitySupported = true;
-}
-export const supportsVisibility = () => visibilitySupported;
-
+/** Видимість плану (`ActivityIn.visibility`: public | private). */
 function visibilityField(current) {
-  const enabled = visibilitySupported;
   const option = (value, label, hint) => h('label', { class: 'check-row' },
-    h('input', { type: 'radio', name: 'visibility', value, checked: (current || 'public') === value, disabled: !enabled }),
+    h('input', { type: 'radio', name: 'visibility', value, checked: (current || 'public') === value }),
     h('span', {}, h('span', { class: 'check-title' }, label), h('span', { class: 'muted small' }, hint)));
   return h('fieldset', { class: 'field' },
     h('legend', { class: 'field-label' }, 'Хто бачить план'),
     option('public', 'Усі', 'План зʼявиться в каталозі.'),
-    option('private', 'Лише запрошені', 'Бачать запрошені друзі, учасники та ти. Запросити можна на сторінці плану.'),
-    enabled ? null : h('p', { class: 'field-hint' }, 'Приватні плани зʼявляться, щойно їх підключать на сервері. Поки що всі плани публічні.'));
+    option('private', 'Лише запрошені', 'Бачать запрошені друзі, учасники та ти. Запросити можна на сторінці плану.'));
+}
+
+/**
+ * Необовʼязкова точка зустрічі для карти й пошуку поруч. Її бачать лише організатор і підтверджені учасники.
+ * Геолокація — тільки за натисканням кнопки; координати можна ввести вручну.
+ */
+function pointField(activity) {
+  const lat = field({ label: 'Широта', name: 'latitude', type: 'number', optional: true, min: -90, max: 90, step: 'any', inputmode: 'decimal', value: activity?.latitude ?? '' });
+  const lon = field({ label: 'Довгота', name: 'longitude', type: 'number', optional: true, min: -180, max: 180, step: 'any', inputmode: 'decimal', value: activity?.longitude ?? '' });
+  const status = h('p', { class: 'field-hint', role: 'status' });
+  const locate = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, icon('locate-fixed', 'icon icon-sm'), 'Моє розташування');
+  locate.addEventListener('click', () => {
+    if (!('geolocation' in navigator)) { status.textContent = 'Браузер не визначає розташування — введи координати вручну.'; return; }
+    locate.disabled = true;
+    status.textContent = 'Визначаємо…';
+    navigator.geolocation.getCurrentPosition((pos) => {
+      locate.disabled = false;
+      lat.input.value = pos.coords.latitude.toFixed(5);
+      lon.input.value = pos.coords.longitude.toFixed(5);
+      status.textContent = 'Координати підставлено. Перевір, що це місце зустрічі, а не твій дім.';
+    }, (err) => {
+      locate.disabled = false;
+      status.textContent = err.code === 1 ? 'Доступ до розташування заборонено — введи координати вручну.' : 'Не вдалося визначити розташування.';
+    }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  });
+  return h('details', { class: 'filters-more', open: Number.isFinite(activity?.latitude) },
+    h('summary', {}, icon('map-pin', 'icon icon-sm'), 'Точка на карті'),
+    h('div', { class: 'stack' },
+      h('p', { class: 'field-hint' }, 'Точку бачать лише ти й підтверджені учасники. Обирай публічне місце.'),
+      h('div', { class: 'field-row' }, lat.el, lon.el), h('div', {}, locate), status));
 }
 
 function minLocalNow() {
@@ -62,6 +82,7 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
     title.el, category.el, description.el,
     h('div', { class: 'field-row' }, city.el, location.el),
     h('div', { class: 'field-row' }, startsAt.el, capacity.el),
+    pointField(activity),
     visibilityField(activity?.visibility),
     errorBox, submit);
 
@@ -88,14 +109,16 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
       starts_at: startsIso,
       max_participants: Number(form.elements.max_participants.value),
     };
-    const wanted = form.querySelector('input[name=visibility]:checked')?.value;
-    if (visibilitySupported && wanted) payload.visibility = wanted;
+    payload.visibility = form.querySelector('input[name=visibility]:checked')?.value || 'public';
+    const lat = form.elements.latitude.value; const lon = form.elements.longitude.value;
+    if ((lat === '') !== (lon === '')) { showServerError(form, { fields: { longitude: 'Вкажи обидві координати або жодної.' } }); return; }
+    payload.latitude = lat === '' ? null : Number(lat);
+    payload.longitude = lon === '' ? null : Number(lon);
     clearErrors(form);
     try {
       const saved = await withBusy(submit, () => (editing ? activities.update(activity.id, payload) : activities.create(payload)));
       close();
       toast(editing ? 'Зміни збережено' : 'План опубліковано');
-      if (payload.visibility && saved?.visibility !== payload.visibility) toastError('Сервер не застосував видимість плану. Перевір налаштування на сторінці плану.');
       onSaved?.(saved);
     } catch (error) {
       showServerError(form, error);

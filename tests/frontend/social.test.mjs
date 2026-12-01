@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STEPS, VISIBILITY, emptyProfile, profileFromServer, hasExtendedProfile, toProfilePayload, legacyPayload,
+  STEPS, VISIBILITY, emptyProfile, profileFromServer, toProfilePayload,
   ageOn, validateStep, peopleParams, relationTo, splitFriendships, nearbyParams, supportsDistance, formatDistance,
 } from '../../app/static/js/core/social-model.js';
 import { toApiError, isRouteMissing } from '../../app/static/js/api/errors.js';
@@ -39,18 +39,12 @@ test('payload відповідає ProfileUpdate (extra=forbid): лише від
   assert.ok(!('city' in p), 'city не входить у ProfileUpdate');
 });
 
-test('сумісний payload для чинного PUT /api/me', () => {
-  const m = { ...emptyProfile(), name: ' Марко ', city: ' Львів ', bio: '', interest_ids: [2, 2, 5] };
-  assert.deepEqual(legacyPayload(m), { name: 'Марко', city: 'Львів', bio: '', interest_ids: [2, 5] });
-});
 
 test('профіль зі старої відповіді /api/me і з розширеної', () => {
   const legacy = profileFromServer({ id: 1, name: 'Іра', email: 'i@example.test', city: 'Львів', bio: '', role: 'user', interests: [{ id: 2, name: 'Спорт' }] });
   assert.deepEqual(legacy.interest_ids, [2]);
-  assert.equal(hasExtendedProfile({ name: 'Іра', interests: [] }), false);
   const extended = { name: 'Іра', bio: '', birth_date: '1999-01-02', gender: 'female', interest_ids: [1], goal_ids: [3], preferred_category_ids: [], preferences: { age_min: 20 }, visibility: { show_age: true }, onboarding_completed: true };
   const m = profileFromServer(extended);
-  assert.equal(hasExtendedProfile(extended), true);
   assert.equal(m.preferences.age_min, 20);
   assert.equal(m.preferences.age_max, null);
   assert.equal(m.visibility.show_age, true);
@@ -149,4 +143,22 @@ test('непідключений маршрут відрізняється ві�
   assert.equal(real.kind, 'not_found');
   assert.equal(real.message, 'Користувача не знайдено');
   assert.equal(toApiError(409, { detail: 'Запит уже надіслано' }).kind, 'conflict');
+});
+
+test('карта: точки лише з дозволеними координатами й локальна проєкція в км', async () => {
+  const { mappable, project, mapViewBox, LVIV_CENTER } = await import('../../app/static/js/core/social-model.js');
+  const items = [
+    { id: 1, latitude: 49.8419, longitude: 24.0315 },
+    { id: 2, latitude: null, longitude: null },
+    { id: 3 },
+    { id: 4, latitude: 49.8509, longitude: 24.0315 },
+  ];
+  assert.deepEqual(mappable(items).map((a) => a.id), [1, 4], 'план без координат від сервера не стає маркером');
+  const origin = project(items[0], LVIV_CENTER);
+  assert.ok(Math.abs(origin.x) < 1e-9 && Math.abs(origin.y) < 1e-9);
+  const north = project(items[3], LVIV_CENTER);
+  assert.ok(Math.abs(north.y + 0.995) < 0.01, 'на ~1 км північніше — y відʼємний');
+  const box = mapViewBox([north], 3);
+  assert.deepEqual(box, { x: -4, y: -4, size: 8 });
+  assert.deepEqual(mapViewBox([], 0), { x: -3, y: -3, size: 6 });
 });

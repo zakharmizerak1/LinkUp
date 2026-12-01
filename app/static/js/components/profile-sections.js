@@ -3,7 +3,6 @@
 // Кожна секція: build(model, lookups) → { el, read() }; read() переносить значення полів у model.
 import { h } from '../core/dom.js';
 import { field, chipGroup } from './form.js';
-import { unavailableState } from './states.js';
 import { GENDERS, FORMATS, VISIBILITY, isoDate } from '../core/social-model.js';
 
 const val = (el) => (el.value === '' ? null : el.value);
@@ -18,11 +17,7 @@ function about(model) {
   return { el, read() { model.name = name.input.value.trim(); model.birth_date = val(birth.input); model.gender = val(gender.input); } };
 }
 
-function goals(model, { goals: list }) {
-  if (!Array.isArray(list)) {
-    // GET /api/goals ще не підключено: не вигадуємо довідник.
-    return { el: unavailableState({ title: 'Цілі зʼявляться незабаром', text: 'Список цілей ще підключається на сервері. Цей крок можна пропустити й заповнити пізніше в профілі.', headingLevel: 'h3' }), read() {} };
-  }
+function goals(model, { goals: list = [] }) {
   const el = chipGroup({ legend: 'Що шукаєш у LinkUp', name: 'goal_ids', items: list, selected: model.goal_ids, hint: 'Можна обрати кілька.' });
   return { el, read() { model.goal_ids = checked(el, 'goal_ids'); } };
 }
@@ -63,11 +58,10 @@ function schedule(model, { districts = [] }) {
 
 function profile(model) {
   const bio = field({ label: 'Про себе', name: 'bio', type: 'textarea', optional: true, maxlength: 1000, rows: 4, value: model.bio, hint: 'Кілька слів про те, що любиш робити. Не пиши тут телефон, адресу чи email.' });
-  const city = field({ label: 'Місто', name: 'city', optional: true, maxlength: 100, autocomplete: 'address-level2', value: model.city });
   const photo = h('div', { class: 'field' }, h('p', { class: 'field-label' }, 'Фото профілю'),
     h('p', { class: 'muted small' }, 'Завантаження фото зʼявиться разом із захищеним сховищем зображень. Поки що тебе впізнають за імʼям та ініціалами.'));
-  const el = h('div', { class: 'stack' }, bio.el, city.el, photo);
-  return { el, read() { model.bio = bio.input.value.trim(); model.city = city.input.value.trim(); } };
+  const el = h('div', { class: 'stack' }, bio.el, photo);
+  return { el, read() { model.bio = bio.input.value.trim(); } };
 }
 
 function privacy(model) {

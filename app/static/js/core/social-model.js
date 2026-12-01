@@ -1,6 +1,6 @@
 // Чиста модель анкети, профілю й соціальних списків (без DOM) — тестується через `node --test`.
-// Форма payload відповідає `ProfileUpdate` у app/profiles.py гілки feature/profiles-onboarding.
-// Коди статі й формату — пропозиція frontend: сервер приймає довільний код до 32 символів, домен ще не погоджено.
+// Форма payload відповідає `ProfileUpdate` (app/profiles.py, API_CONTRACTS «Соціальний пакет і геопошук»).
+// Коди статі й формату погоджені з backend: gender — female|male|other, activity_format — offline|online|mixed.
 
 export const GENDERS = [
   { value: 'female', label: 'Жінка' },
@@ -54,8 +54,8 @@ const ids = (list) => (Array.isArray(list)
   : []);
 
 /**
- * Модель з відповіді GET /api/me. Розширені поля (`read_profile`) додаються сервером адитивно; поки їх немає,
- * лишаються типові значення, а інтереси беруться зі старого `interests: [{id,name}]`.
+ * Модель з відповіді GET /api/me (User + OwnerProfile). Для відсутніх полів — типові значення;
+ * якщо немає `interest_ids`, інтереси беруться зі старого `interests: [{id,name}]`.
  */
 export function profileFromServer(me = {}) {
   const base = emptyProfile();
@@ -71,8 +71,6 @@ export function profileFromServer(me = {}) {
   };
 }
 
-/** Чи повертає сервер розширений профіль (read_profile). До інтеграції backend — false. */
-export const hasExtendedProfile = (me) => Boolean(me && typeof me === 'object' && 'visibility' in me && 'preferences' in me);
 
 const intOrNull = (v) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Math.trunc(Number(v)));
 const timeOrNull = (v) => (typeof v === 'string' && /^\d{2}:\d{2}(:\d{2})?$/.test(v) ? v.slice(0, 5) : null);
@@ -103,13 +101,6 @@ export function toProfilePayload(m) {
   };
 }
 
-/** Сумісний payload для чинного PUT /api/me, поки розширений маршрут не підключено. */
-export function legacyPayload(m) {
-  return {
-    name: String(m.name || '').trim(), city: String(m.city || '').trim(), bio: String(m.bio || '').trim(),
-    interest_ids: [...new Set(ids(m.interest_ids))],
-  };
-}
 
 /** Повні роки на дату `today`; 29.02 у невисокосний рік рахується з 1 березня, як на сервері. */
 export function ageOn(birthDate, today = new Date()) {
@@ -217,4 +208,27 @@ export function formatDistance(km) {
   if (typeof km !== 'number' || !Number.isFinite(km) || km < 0) return '';
   if (km < 1) return `${Math.max(10, Math.round(km * 100) * 10)} м`;
   return `${km.toFixed(km < 10 ? 1 : 0).replace('.', ',')} км`;
+}
+
+// ---- Карта: локальна рівнопроміжна проєкція навколо центру (км), без зовнішніх тайлів ----
+const KM_PER_DEG_LAT = 110.574;
+const kmPerDegLon = (lat) => 111.320 * Math.cos((lat * Math.PI) / 180);
+
+/** Лише плани з координатами, які сервер віддав цьому користувачеві (`details_visible` або власні). */
+export const mappable = (items = []) => items.filter((a) => Number.isFinite(a?.latitude) && Number.isFinite(a?.longitude));
+
+/** Переводить широту/довготу в км відносно центру: x — схід, y — південь (вниз, як у SVG). */
+export function project({ latitude, longitude }, center = LVIV_CENTER) {
+  return {
+    x: (longitude - center.lon) * kmPerDegLon(center.lat),
+    y: -(latitude - center.lat) * KM_PER_DEG_LAT,
+  };
+}
+
+/** Квадратне вікно перегляду (км), що вміщує всі точки, радіус пошуку й поле 1 км. */
+export function mapViewBox(points = [], radiusKm = 0) {
+  let extent = Math.max(2, Number(radiusKm) || 0);
+  for (const p of points) extent = Math.max(extent, Math.abs(p.x), Math.abs(p.y));
+  const half = Math.ceil(extent + 1);
+  return { x: -half, y: -half, size: half * 2 };
 }

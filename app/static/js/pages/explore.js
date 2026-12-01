@@ -6,7 +6,7 @@ import { getState } from '../core/store.js';
 import { activities as activitiesApi } from '../api/endpoints.js';
 import { isAborted } from '../api/client.js';
 import { activityCard, sortAvailableFirst, activityHref } from '../components/activity-card.js';
-import { loading, doneLoading, emptyState, errorState, unavailableState } from '../components/states.js';
+import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { createPlanButton } from '../components/activity-form.js';
 import { count, kyivDayBoundsUtc } from '../core/format.js';
 import { getCategoryPrefs } from '../core/session.js';
@@ -15,13 +15,17 @@ import { positiveInt } from '../core/url.js';
 import { renderActivity } from './activity.js';
 import { loadMore } from '../components/load-more.js';
 import { pageParams, readPage } from '../api/pagination.js';
-import { nearbyParams, supportsDistance, formatDistance, LVIV_CENTER, RADIUS_STEPS } from '../core/social-model.js';
+import { nearbyParams, formatDistance, LVIV_CENTER, RADIUS_STEPS } from '../core/social-model.js';
+import { activityMap } from '../components/activity-map.js';
+
+/** Центр для карти — з тим самим округленням, що й у запиті (~100 м), щоб точна позиція не потрапляла в DOM. */
+const roundedCenter = (c) => ({ lat: Number(c.lat.toFixed(3)), lon: Number(c.lon.toFixed(3)) });
 import { formatDate, formatTime } from '../core/format.js';
 
 /**
- * «Поруч зі мною»: радіусний пошук (GET /api/activities?sort=distance&lat&lon&radius_km — заплановано).
- * Геолокація запитується лише після натискання кнопки. Центр округлюється до ~100 м і не пишеться в URL,
- * тож не осідає в історії браузера. Якщо сервер ще ігнорує параметри (немає `distance_km`), чесно про це кажемо.
+ * «Поруч зі мною»: радіусний пошук (GET /api/activities?sort=distance&lat&lon&radius_km) зі схематичною картою.
+ * Геолокація запитується лише після натискання кнопки (Permissions-Policy: geolocation=(self)); ручне введення
+ * координат лишається. Центр округлюється до ~100 м і не пишеться в URL; сервер прибирає його з журналу доступу.
  */
 function nearbyPanel({ results, status, onExit }) {
   let center = null;
@@ -74,24 +78,24 @@ function nearbyPanel({ results, status, onExit }) {
     loading(results, 'Шукаємо поруч', 3);
     status.textContent = 'Шукаємо поруч…';
     try {
+      // Сервер повертає лише плани з доступною цьому користувачеві точною точкою й додає `distance_km`.
       const first = readPage(await fetchPage(0));
       doneLoading(results);
-      if (first.items.length && !supportsDistance(first.items)) {
-        status.textContent = '';
-        mount(results, h('div', { class: 'stack' }, unavailableState({ title: 'Пошук за відстанню скоро запрацює', text: 'Сервер ще не рахує відстань до планів. Поки що користуйся фільтрами каталогу.' }), back));
-        return;
-      }
+      const shown = [...first.items];
+      const mapSlot = h('div', {});
+      const drawMap = () => mount(mapSlot, activityMap({ items: shown, center: roundedCenter(center), radiusKm: Number(km), title: `Плани в радіусі ${km} км` }));
+      drawMap();
       const list = h('ul', { class: 'nearby-list', role: 'list' }, first.items.map(row));
-      const more = loadMore({ fetchPage, append: (items) => list.append(...items.map(row)) });
+      const more = loadMore({ fetchPage, append: (items) => { shown.push(...items); list.append(...items.map(row)); drawMap(); } });
       more.setNext(first.next);
       status.textContent = first.items.length ? `Плани в радіусі ${km} км` : '';
-      mount(results, first.items.length ? h('div', { class: 'stack' }, back, list, more.node)
-        : h('div', { class: 'stack' }, emptyState({ iconName: 'map-pin', title: `У радіусі ${km} км планів немає`, text: 'Збільш радіус або подивись увесь каталог.' }), back));
+      mount(results, first.items.length ? h('div', { class: 'stack' }, back, mapSlot, list, more.node)
+        : h('div', { class: 'stack' }, emptyState({ iconName: 'map-pin', title: `У радіусі ${km} км планів немає`, text: 'Тут показуються лише плани з точним місцем, доступним тобі: твої та ті, де тебе підтвердили. Збільш радіус або подивись увесь каталог.' }), back));
     } catch (error) {
       if (isAborted(error)) return;
       doneLoading(results);
       status.textContent = '';
-      mount(results, h('div', { class: 'stack' }, error?.kind === 'unavailable' ? unavailableState({ title: 'Пошук за відстанню скоро запрацює' }) : errorState(error), back));
+      mount(results, h('div', { class: 'stack' }, errorState(error), back));
     }
   });
   return panel;
@@ -198,13 +202,25 @@ function renderList(container, query) {
         fetchPage,
         append(list) {
           grid.append(...sortAvailableFirst(list, prefs).map((a) => activityCard(a, { headingLevel: 'h2' })));
+          loaded.push(...list);
+          if (mapButton.getAttribute('aria-pressed') === 'true') mount(view, activityMap({ items: loaded, title: 'Плани на карті' }));
           shown += list.length;
           queueMicrotask(() => { status.textContent = describe(!more.node.hidden); });
         },
       });
       more.setNext(first.next);
+      // «Список / Карта»: карта будується з уже завантажених планів; точки — лише з доступними координатами.
+      const loaded = [...items];
+      const view = h('div', {}, grid);
+      const mapButton = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', 'aria-pressed': 'false' }, icon('map-pin', 'icon icon-sm'), 'Карта');
+      mapButton.addEventListener('click', () => {
+        const onMap = mapButton.getAttribute('aria-pressed') !== 'true';
+        mapButton.setAttribute('aria-pressed', String(onMap));
+        mapButton.lastChild.textContent = onMap ? 'Список' : 'Карта';
+        mount(view, onMap ? activityMap({ items: loaded, title: 'Плани на карті' }) : grid);
+      });
       mount(results, items.length
-        ? h('div', { class: 'stack' }, grid, more.node)
+        ? h('div', { class: 'stack' }, h('div', { class: 'view-toggle' }, mapButton), view, more.node)
         : emptyState({
           iconName: 'search', title: 'За цими фільтрами планів немає', text: 'Спробуй інші дати чи категорію або запропонуй власний план.',
           action: h('div', { class: 'empty-actions' }, h('button', { type: 'button', class: 'btn btn-secondary', on: { click: () => reset.click() } }, 'Скинути фільтри'),

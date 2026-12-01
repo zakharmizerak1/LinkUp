@@ -1,37 +1,33 @@
 // Збереження профілю й довідники анкети.
-// Повний профіль іде в запланований PUT /api/me/onboarding (`ProfileUpdate`). Поки маршрут не підключено,
-// зберігаємо підмножину, яку приймає чинний PUT /api/me, і чесно повідомляємо, що решта не збережена.
+// PUT /api/me/profile — повна заміна профілю (`ProfileUpdate`); PUT /api/me/onboarding — те саме з обовʼязковою
+// датою народження й позначкою завершеної анкети. Відповідь — OwnerProfile; `me` у сторі оновлюється з GET /api/me.
 import { me as meApi, lookups } from './endpoints.js';
-import { toProfilePayload, legacyPayload } from '../core/social-model.js';
+import { toProfilePayload } from '../core/social-model.js';
 import { getState, setState } from '../core/store.js';
 
-/**
- * → { full: true } — збережено все; { full: false } — лише імʼя, місто, опис та інтереси.
- * Після збереження оновлює `me` у сторі свіжою відповіддю GET /api/me.
- */
-export async function persistProfile(model) {
-  let full = true;
+/** Ключі помилок сервера `preferences.age_max` / `visibility.show_age` → імена полів форми (`age_max`). */
+export function flattenFields(fields = {}) {
+  return Object.fromEntries(Object.entries(fields).map(([k, v]) => [k.replace(/^(preferences|visibility)\./, ''), v]));
+}
+
+export async function persistProfile(model, { complete = false } = {}) {
+  const payload = toProfilePayload(model);
   try {
-    await meApi.saveProfile(toProfilePayload(model));
+    await (complete ? meApi.completeOnboarding(payload) : meApi.saveProfile(payload));
   } catch (error) {
-    if (error?.kind !== 'unavailable') throw error;
-    full = false;
-    await meApi.update(legacyPayload(model));
+    if (error?.fields) error.fields = flattenFields(error.fields);
+    throw error;
   }
   try { setState({ me: await meApi.get() }); } catch { /* сторінка покаже актуальні дані після перезавантаження */ }
-  return { full };
 }
 
 let cache = null;
 
-/** Довідники: інтереси й категорії зі стору, райони й цілі — запитом. Відсутній маршрут цілей → goals: null. */
+/** Довідники: інтереси й категорії зі стору, райони й цілі — запитом (кешуються на час сесії сторінки). */
 export async function loadLookups() {
   if (cache) return cache;
   const { interests, categories } = getState();
-  const [districts, goals] = await Promise.all([
-    lookups.districts().catch(() => []),
-    lookups.goals().catch((error) => { if (error?.kind === 'unavailable') return null; throw error; }),
-  ]);
+  const [districts, goals] = await Promise.all([lookups.districts(), lookups.goals()]);
   cache = { interests, categories, districts, goals };
   return cache;
 }

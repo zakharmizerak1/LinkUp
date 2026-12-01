@@ -1,6 +1,5 @@
 // Дії зі стосунками між людьми: дружба (запит, прийняття, відхилення, відкликання, видалення) і блокування.
 // Стан визначається за GET /api/friendships і GET /api/me/blocks (relationTo у core/social-model.js).
-// Маршрути заплановані (SOCIAL_PACKAGE): до підключення кнопки показують «ще підключається», а не вдають успіх.
 import { h, icon } from '../core/dom.js';
 import { friendships as friendshipsApi, blocks as blocksApi } from '../api/endpoints.js';
 import { confirmDialog } from './dialog.js';
@@ -10,17 +9,12 @@ import { readPage } from '../api/pagination.js';
 
 /**
  * Перша сторінка (до 50) дружби й блоків для визначення стану кнопок.
- * → { friendships, blocks, available } ; available=false, якщо маршрути ще не підключено.
+ * → { friendships, blocks, available }; available=false лише якщо списки не вдалося прочитати.
  */
 export async function loadRelations() {
   const params = new URLSearchParams({ limit: '50', offset: '0' });
-  try {
-    const [f, b] = await Promise.all([friendshipsApi.list(params), blocksApi.list(params)]);
-    return { friendships: readPage(f).items, blocks: readPage(b).items, available: true };
-  } catch (error) {
-    if (error?.kind === 'unavailable') return { friendships: [], blocks: [], available: false };
-    throw error;
-  }
+  const [f, b] = await Promise.all([friendshipsApi.list(params), blocksApi.list(params)]);
+  return { friendships: readPage(f).items, blocks: readPage(b).items, available: true };
 }
 
 /** Оновлює локальний стан після успішної дії, щоб не перезавантажувати весь список. */
@@ -80,5 +74,7 @@ export function relationActions({ userId, name, relations, onChange, compact = f
     blocked: [btn('Розблокувати', 'secondary', null, (b) => run(b, () => blocksApi.remove(userId), 'none', `${name} розблоковано`))],
   };
   const badge = LABELS[relation] ? h('span', { class: `badge badge-${LABELS[relation][1]}` }, LABELS[relation][0]) : null;
-  return h('div', { class: 'relation-actions' }, badge, actions[relation], relation === 'blocked' ? null : block);
+  // Особистий чат доступний лише між друзями (POST /api/chats/direct відкриває його ідемпотентно).
+  const write = relation === 'friends' ? h('a', { class: `btn btn-secondary${size}`, href: `/chats?user_id=${userId}` }, icon('message-circle', 'icon icon-sm'), 'Написати', h('span', { class: 'visually-hidden' }, `: ${name}`)) : null;
+  return h('div', { class: 'relation-actions' }, badge, write, actions[relation], relation === 'blocked' ? null : block);
 }

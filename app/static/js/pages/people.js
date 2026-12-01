@@ -1,6 +1,6 @@
 // «Люди» (/people): рекомендації зі збігом інтересів, каталог із фільтрами й пагінацією та профіль за ?user=ID.
-// Каталог (GET /api/users) і рекомендації (GET /api/recommendations/users) заплановані — до підключення
-// показуємо чесний стан «ще підключається». Профіль за ID читає чинний GET /api/users/{id}.
+// Каталог — GET /api/users (лише видимі профілі із завершеною анкетою, без заблокованих), рекомендації —
+// GET /api/recommendations/users, профіль — GET /api/users/{id} (ProfileCard {id,name,bio,age,district_id}).
 // Фільтри не потрапляють в URL: критерії на кшталт віку чи часу не мають осідати в історії й журналах.
 import { h, icon, mount, announce } from '../core/dom.js';
 import { getState } from '../core/store.js';
@@ -9,7 +9,7 @@ import { isAborted } from '../api/client.js';
 import { readPage } from '../api/pagination.js';
 import { loadLookups } from '../api/profile.js';
 import { loadMore } from '../components/load-more.js';
-import { loading, doneLoading, emptyState, errorState, unavailableState } from '../components/states.js';
+import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { field, chipGroup, checkedIds } from '../components/form.js';
 import { relationActions, loadRelations } from '../components/social-actions.js';
 import { initials, count } from '../core/format.js';
@@ -77,9 +77,7 @@ async function renderRecommendations(slot, ctx) {
       : emptyState({ iconName: 'sparkles', title: 'Поки нікого підібрати', text: 'Додай інтереси в профілі — ми шукаємо людей зі спільними захопленнями.', action: h('a', { class: 'btn btn-secondary', href: '/profile' }, 'До профілю'), headingLevel: 'h3' }));
   } catch (error) {
     doneLoading(slot);
-    mount(slot, error?.kind === 'unavailable'
-      ? unavailableState({ title: 'Рекомендації скоро зʼявляться', text: 'Підбір людей за спільними інтересами ще підключається на сервері.', headingLevel: 'h3' })
-      : errorState(error, () => renderRecommendations(slot, ctx), { headingLevel: 'h3' }));
+    mount(slot, errorState(error, () => renderRecommendations(slot, ctx), { headingLevel: 'h3' }));
   }
 }
 
@@ -151,9 +149,7 @@ async function runSearch(results, status, ctx, filters) {
     if (isAborted(error)) return;
     doneLoading(results);
     status.textContent = '';
-    mount(results, error?.kind === 'unavailable'
-      ? unavailableState({ title: 'Пошук людей скоро запрацює', text: 'Каталог користувачів ще підключається на сервері. Фільтри, пагінація й дії з друзями вже готові.', headingLevel: 'h3' })
-      : errorState(error, () => runSearch(results, status, ctx, filters), { headingLevel: 'h3' }));
+    mount(results, errorState(error, () => runSearch(results, status, ctx, filters), { headingLevel: 'h3' }));
   }
 }
 
@@ -198,7 +194,7 @@ function renderPerson(container, id) {
       const draw = () => mount(actions, isMe
         ? h('a', { class: 'btn btn-secondary', href: '/profile' }, icon('pencil', 'icon icon-sm'), 'Редагувати профіль')
         : relations.available ? relationActions({ userId: person.id, name: person.name, relations, onChange: draw })
-          : h('p', { class: 'muted small' }, 'Додавання в друзі й блокування ще підключаються на сервері.'));
+          : h('p', { class: 'muted small' }, 'Не вдалося завантажити стан дружби. Онови сторінку.'));
       draw();
       const interests = Array.isArray(person.interests) ? person.interests.map((x) => (x && typeof x === 'object' ? x.name : x)).filter(Boolean) : [];
       const meta = personMeta(person, lookups);

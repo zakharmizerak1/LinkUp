@@ -2,7 +2,7 @@
 // профіль і приватність → акаунт (лише для гостя). Авторизований користувач проходить кроки 1–6 і зберігає.
 // Чернетка гостя в sessionStorage містить лише вибори з довідників і номер кроку; імʼя, дата народження,
 // стать, опис і місто живуть тільки в памʼяті сторінки й не записуються в браузер.
-// Повний профіль — запланований PUT /api/me/onboarding; до його підключення зберігається сумісна підмножина.
+// Завершення — PUT /api/me/onboarding (повний `ProfileUpdate`, обовʼязкова дата народження).
 import { h, icon, mount, announce } from '../core/dom.js';
 import { getState, setState } from '../core/store.js';
 import { auth as authApi } from '../api/endpoints.js';
@@ -78,10 +78,10 @@ export function renderOnboarding(container) {
 
   async function finishSignedIn(form, submit) {
     try {
-      const { full } = await withBusy(submit, () => persistProfile(model));
+      await withBusy(submit, () => persistProfile(model, { complete: true }));
       saveCategoryPrefs(model.preferred_category_ids);
       clearOnboardingDraft();
-      toast(full ? 'Анкету збережено' : 'Збережено імʼя, опис, місто й інтереси. Решта анкети збережеться, щойно сервер її підтримає.');
+      toast('Анкету збережено');
       navigate('/profile');
     } catch (error) { showServerError(form, error); }
   }
@@ -98,8 +98,8 @@ export function renderOnboarding(container) {
         created = true;
         markSignedIn(true);
         setState({ me: data.user });
-        const { full } = await persistProfile(model);
-        toast(full ? 'Акаунт створено, анкету збережено' : 'Акаунт створено. Частину анкети збережемо, щойно сервер її підтримає.');
+        await persistProfile(model, { complete: true });
+        toast('Акаунт створено, анкету збережено');
       });
       saveCategoryPrefs(model.preferred_category_ids);
       clearOnboardingDraft();

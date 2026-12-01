@@ -1,4 +1,4 @@
-// Деталі плану (/activities/ID). Обране й запрошення друзів — заплановані маршрути соціального пакета.
+// Деталі плану (/activities/ID) з обраним і запрошеннями друзів (соціальний пакет).
 // Приватність (H-01, SEC-004, затверджено): склад учасників, точне місце й координати сервер віддає лише
 // організатору й підтвердженим учасникам (`details_visible`). Інші бачать кількість, місто й район.
 // Учасник може відкликати заявку або вийти з плану; після виходу сервер одразу ховає приватні поля.
@@ -10,7 +10,8 @@ import { splitFriendships } from '../core/social-model.js';
 import { isAborted } from '../api/client.js';
 import { loading, doneLoading, errorState, emptyState } from '../components/states.js';
 import { canSeeDetails, spotsLabel, activityHref } from '../components/activity-card.js';
-import { openActivityForm, noteActivityShape } from '../components/activity-form.js';
+import { openActivityForm } from '../components/activity-form.js';
+import { activityMap } from '../components/activity-map.js';
 import { confirmDialog } from '../components/dialog.js';
 import { toast, toastError } from '../components/toast.js';
 import { field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
@@ -66,10 +67,7 @@ function hostActions(activity, reload) {
           badge(requestStatus(r.status).label, toneClass(requestStatus(r.status).tone)))))) : null));
 }
 
-/**
- * Кнопка «В обране». Початковий стан — з першої сторінки GET /api/me/favorites; без підключеного маршруту
- * кнопка лишається, але на натискання чесно повідомляє, що функція ще підключається.
- */
+/** Кнопка «В обране». Початковий стан — з першої сторінки GET /api/me/favorites (до 50 планів). */
 function favoriteButton(activity) {
   let saved = false;
   const label = h('span', {}, 'В обране');
@@ -91,8 +89,8 @@ function favoriteButton(activity) {
 }
 
 /**
- * Запрошення друзів у план (організатор). Список запрошених сервер поки не віддає, тому стан кнопок —
- * лише для цієї сесії перегляду; повторне запрошення ідемпотентне (PUT).
+ * Запрошення друзів у план (організатор): стан кнопок — з GET /api/activities/{id}/invitations,
+ * дії — ідемпотентні PUT/DELETE. Запрошення не займає місця й не відкриває геопошук чи груповий чат.
  */
 function invitePanel(activity) {
   const body = h('div', { class: 'stack' });
@@ -105,15 +103,17 @@ function invitePanel(activity) {
   const load = async () => {
     loading(body, 'Завантажуємо друзів', 1);
     try {
-      const page = readPage(await friendshipsApi.list(new URLSearchParams({ limit: '50', offset: '0' })));
-      const friends = splitFriendships(page.items).friends;
+      const first50 = new URLSearchParams({ limit: '50', offset: '0' });
+      const [page, invited] = await Promise.all([friendshipsApi.list(first50), invitationsApi.list(activity.id, first50)]);
+      const invitedIds = new Set(readPage(invited).items.map((i) => i.user_id));
+      const friends = splitFriendships(readPage(page).items).friends;
       const people = await Promise.all(friends.map((f) => usersApi.get(f.user_id).catch(() => null)));
       doneLoading(body);
       const rows = friends.map((f, i) => ({ id: f.user_id, name: people[i]?.name })).filter((p) => p.name);
       if (!rows.length) { mount(body, h('p', { class: 'muted' }, 'Друзів поки немає. ', h('a', { href: '/people' }, 'Знайти людей'))); return; }
       mount(body, h('ul', { class: 'person-list', role: 'list' }, rows.map((p) => {
-        let invited = false;
-        const button = h('button', { type: 'button', class: 'btn btn-secondary btn-sm', 'aria-pressed': 'false' }, 'Запросити', h('span', { class: 'visually-hidden' }, `: ${p.name}`));
+        let invited = invitedIds.has(p.id);
+        const button = h('button', { type: 'button', class: 'btn btn-secondary btn-sm', 'aria-pressed': String(invited) }, invited ? 'Скасувати запрошення' : 'Запросити', h('span', { class: 'visually-hidden' }, `: ${p.name}`));
         button.addEventListener('click', async () => {
           button.disabled = true;
           try {
@@ -128,9 +128,7 @@ function invitePanel(activity) {
       })));
     } catch (error) {
       doneLoading(body);
-      mount(body, error?.kind === 'unavailable'
-        ? h('p', { class: 'muted small' }, 'Запрошення ще підключаються на сервері.')
-        : errorState(error, load, { headingLevel: 'h3' }));
+      mount(body, errorState(error, load, { headingLevel: 'h3' }));
     }
   };
   load();
@@ -223,7 +221,6 @@ export function renderActivity(container, id) {
     }
     doneLoading(root);
     document.title = `${activity.title} — LinkUp`;
-    noteActivityShape(activity);
     const { me } = getState();
     const isHost = me && activity.host?.id === me.id;
     const insider = canSeeDetails(activity, me);
@@ -243,6 +240,7 @@ export function renderActivity(container, id) {
             metaRow('map-pin', 'Місце', insider && activity.location ? `${activity.city} · ${activity.location}` : activity.city),
             metaRow('users', 'Учасники', `${count(activity.participant_count, ['учасник', 'учасники', 'учасників'])} з ${activity.max_participants}${spots ? ` · ${spots.toLowerCase()}` : ''}`)),
           !insider ? h('p', { class: 'muted small' }, icon('lock', 'icon icon-sm inline-icon'), 'Точне місце зустрічі й імена учасників бачать організатор і підтверджені учасники.') : null,
+          insider && Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude) ? activityMap({ items: [activity], title: 'Точка зустрічі' }) : null,
           activity.description ? h('section', { class: 'stack', 'aria-labelledby': 'about-title' }, h('h2', { id: 'about-title', class: 'h3' }, 'Про план'), h('p', { class: 'activity-desc' }, activity.description)) : null,
           h('section', { class: 'stack', 'aria-labelledby': 'people-title' },
             h('h2', { id: 'people-title', class: 'h3' }, 'Хто йде'),
