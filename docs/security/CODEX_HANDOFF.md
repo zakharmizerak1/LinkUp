@@ -122,3 +122,14 @@ SQLite: `PRAGMA foreign_keys=ON` на кожному з’єднанні. Postgr
 | `app/main.py::frontend_page` | Не змінювався | Пряма адреса `/activities/{id}` — за Codex |
 
 Модуль `app/main.py::_attempts` видалено; тести, що його очищали, мають використовувати `security.reset_rate_limits(db)`.
+
+### Результат інтеграції з main (01.12.2026)
+
+Гілка `integration/security-main-3582ff4` об'єднує `claude/design-security` з `main` на `3582ff4` і документаційним комітом `f512a67` (ADR-009). Конфлікти з таблиці вище розв'язано так:
+
+- **`app/main.py`.** Залишено структуру Codex (`activity_items`, `_serialize_activity`, `ListPage`); правило H-01 перенесено в `_serialize_activity`. Стороннім `participants` тепер порожній, організатор — лише в публічному `host`. `requests` отримує тільки організатор. Пошук `q` — за назвою й описом.
+- **Alembic.** Опубліковані ревізії не переписано: `0005_merge_listing_rate_limits` об'єднує `0004_listing_indexes` і `0004_claude_rate_limits`. Тести перевіряють одну голову й upgrade з кожної попередньої гілки; БД стека `linkup-claude` оновилась з `0004_claude_rate_limits` до `0005`. Наступна ревізія Codex має мати `down_revision = "0005_merge_listing_rate_limits"`.
+- **`LINKUP_ENV`.** Одне джерело — `app/security.py` (`DEVELOPMENT`/`PRODUCTION`); production за замовчуванням. Тести явно вмикають `development` у `tests/conftest.py`. У production без `LINKUP_SECRET` застосунок не стартує (раніше генерував файл).
+- **Frontend.** Підключено `paginate`/`limit`/`offset` і «Показати ще» (каталог, «Мої плани», журнал модерації), діалог причини для `DELETE /api/admin/activities/{id}`, прямі адреси `/activities/{id}`.
+
+Для Codex: пакет із [NEXT_DATABASE_PACKAGE](../NEXT_DATABASE_PACKAGE.md) нові Activity-поля мають проходити через `_serialize_activity`, а приватні — додаватися лише за `privileged`. Регресійні тести: `tests/security/test_privacy.py`.

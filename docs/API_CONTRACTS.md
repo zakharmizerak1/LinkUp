@@ -1,6 +1,6 @@
 # Контракти API LinkUp
 
-Нижче наведено чинні JSON-маршрути FastAPI. Ідентифікатори у прикладах умовні. Авторизація передається як `Authorization: Bearer <token>`, JSON як `Content-Type: application/json`. До публічних маршрутів із необов’язковим токеном можна звертатись анонімно. Формат помилки — `{"detail":"Недостатньо прав"}`, для 422 від валідатора відповідь має вигляд `{"detail":"Перевір поля форми","fields":{"password":"Значення закоротке"}}`. Значення з запиту не повертаються. Інші помилки можуть містити тільки `detail`. Клієнт не має залежати від тексту повідомлення. Успішний 204 не містить JSON.
+Нижче наведено чинні JSON-маршрути FastAPI. Ідентифікатори у прикладах умовні. Браузер авторизується HttpOnly-cookie серверної сесії, а кожен POST, PUT, PATCH і DELETE додатково несе заголовок `X-CSRF-Token` з cookie CSRF і перевіряється за `Origin` або `Referer` (ADR-008, розділ «Сесії, CSRF і ліміти»). Клієнти поза браузером передають той самий непрозорий токен як `Authorization: Bearer <token>`; такі запити не потребують CSRF. JSON передається як `Content-Type: application/json`. До публічних маршрутів можна звертатись анонімно. Формат помилки — `{"detail":"Недостатньо прав"}`, для 422 від валідатора відповідь має вигляд `{"detail":"Перевір поля форми","fields":{"password":"Значення закоротке"}}`. Значення з запиту не повертаються. Інші помилки можуть містити тільки `detail`. Клієнт не має залежати від тексту повідомлення. Успішний 204 не містить JSON.
 
 ## Реалізовані маршрути
 
@@ -9,7 +9,10 @@
 | `GET /api/health` | Будь-хто | — | — | 200 Health | — | `GET /api/health` |
 | `POST /api/auth/register` | Будь-хто | — | RegisterIn | 201 Auth | 400 interest_id; 409 email; 422 валідація; 429 ліміт | `POST /api/auth/register` |
 | `POST /api/auth/login` | Будь-хто | — | LoginIn | 200 Auth | 401 дані входу; 422 валідація; 429 ліміт | `POST /api/auth/login` |
-| `POST /api/auth/logout` | Власник токена | — | — | 200 Health | 401 авторизація | `POST /api/auth/logout` |
+| `POST /api/auth/logout` | Власник сесії | — | — | 200 Health; відкликає поточну сесію й очищає cookie | 401 авторизація; 403 CSRF | `POST /api/auth/logout` |
+| `POST /api/auth/logout-all` | Власник сесії | — | — | 200 Health; відкликає всі сесії користувача | 401 авторизація; 403 CSRF | `POST /api/auth/logout-all` |
+| `GET /api/auth/session` | Будь-хто | — | — | 200 Session; гість отримує `authenticated:false` без 401; оновлює CSRF-cookie | — | `GET /api/auth/session` |
+| `POST /api/me/password` | Власник сесії | — | PasswordIn | 200 Health; відкликає інші сесії, для cookie-клієнта видає нову | 400 поточний пароль; 401 авторизація; 403 CSRF; 422 валідація або той самий пароль; 429 ліміт | `POST /api/me/password` |
 | `GET /api/me` | Власник токена | — | — | 200 User | 401 авторизація | `GET /api/me` |
 | `PUT /api/me` | Власник токена | — | ProfileIn | 200 User | 400 interest_id; 401 авторизація; 422 валідація | `PUT /api/me` |
 | `GET /api/users/{user_id}` | Будь-хто | user_id: int | — | 200 PublicUser | 404 профіль; 422 параметр | `GET /api/users/2` |
@@ -62,7 +65,9 @@
 ```json
 {
   "Health": {"status":"ok"},
-  "Auth": {"token":"<bearer-token>","user":{"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","bio":"","role":"user","interests":[{"id":1,"name":"Спорт"}]}},
+  "Session": {"authenticated":true,"user":{"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","bio":"","role":"user","interests":[]}},
+  "PasswordIn": {"current_password":"<поточний>","new_password":"<щонайменше 10 символів>"},
+  "Auth": {"user":{"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","bio":"","role":"user","interests":[{"id":1,"name":"Спорт"}]}},
   "User": {"id":2,"name":"Олена","email":"olena@example.test","city":"Львів","bio":"","role":"user","interests":[{"id":1,"name":"Спорт"}]},
   "PublicUser": {"id":2,"name":"Олена","city":"Львів","bio":"","interests":["Спорт"]},
   "Lookup": {"id":2,"name":"Прогулянки"},
@@ -70,7 +75,7 @@
     "id":12,"title":"Вечірня прогулянка","description":"","category":{"id":2,"name":"Прогулянки"},
     "city":"Львів","location":"Центр","starts_at":"2027-01-20T16:00:00Z","max_participants":4,
     "participant_count":1,"spots_left":3,"host":{"id":2,"name":"Олена","city":"Львів"},
-    "my_request_status":null,"status":"open","district_id":null,"budget":0,"latitude":49.84,"longitude":24.03,
+    "my_request_status":null,"my_request_id":null,"details_visible":true,"status":"open","district_id":null,"budget":0,"latitude":49.84,"longitude":24.03,
     "age_min":null,"age_max":null,"activity_format":null,"participants":[{"id":2,"name":"Олена","city":"Львів","role":"host"}],
     "requests":[{"id":90,"status":"pending","message":"Є вільний вечір","user":{"id":3,"name":"Марко","city":"Львів"}}]
   },
@@ -84,11 +89,21 @@
 
 `RequestHistory` має поля `id`, `status`, `message`, `created_at`, `activity` (повний Activity без requests). `Chat` має `conversation_id`, `activity` (Activity без requests), `last_message` (null або `{"body":"До зустрічі!","created_at":"2027-01-19T16:15:00Z","sender_id":2}`). Позначення `[]` означає масив відповідних об’єктів. Учасники мають `role` host чи participant, `status` активності — open, completed, cancelled. `requests` додається лише на зазначених маршрутах.
 
+## Приватність активностей
+
+Усі маршрути, що повертають Activity (каталог і його сторінки, деталі, створення й редагування, «Мої активності», «Мої заявки», чати, адмінський список), використовують одну серверну проєкцію. `location`, `latitude`, `longitude` і список `participants` отримують лише організатор і підтверджені учасники, які не вийшли й не були виключені; для них `details_visible: true`. Гість, сторонній користувач, заявник із заявкою pending, rejected чи withdrawn, а також той, хто вийшов або був виключений, отримує `location`, `latitude` і `longitude` як `null`, порожній `participants` і `details_visible: false`. Публічна картка організатора завжди в полі `host`. Поле `requests` отримує лише організатор. Пошук `q` шукає за назвою й описом, але не за `location`. `my_request_id` дозволяє заявнику відкликати власну заявку через `PATCH /api/requests/{id}` зі статусом `withdrawn`.
+
+## Сесії, CSRF і ліміти
+
+- **Сесія.** Непрозорий випадковий токен; у БД зберігається лише SHA-256. Cookie `linkup_session` (production: `__Host-linkup_session`) з `HttpOnly`, `SameSite=Lax`, `Path=/`, у production також `Secure`. Тривалість — до 12 год, без активності — 2 год. Вхід, реєстрація й зміна пароля видають новий токен і відкликають ту сесію, з якою прийшов браузер.
+- **CSRF.** Cookie `linkup_csrf` (production: `__Host-linkup_csrf`) читається JavaScript і повторюється в `X-CSRF-Token`. Сервер перевіряє `Origin` (або `Referer`, якщо `Origin` немає) і прив'язку токена до сесії. Відмова — 403 з `code: "csrf_origin"` або `"csrf_token"`; на `csrf_token` клієнт один раз оновлює токен через `GET /api/auth/session` і повторює запит.
+- **Ліміти.** 429 з `Retry-After` у секундах і українським `detail`. Значення й ключі описані в [SECURITY_REQUIREMENTS](security/SECURITY_REQUIREMENTS.md), кожне можна змінити змінною `LINKUP_RATE_<NAME>=count/seconds`.
+
 ## HTML-маршрут і середовище
 
-`GET /activities/{id}` з додатним цілим ID повертає HTML-оболонку. Дані й доступ визначає `GET /api/activities/{id}`. Реєстрація клієнтського маршруту й показ потрібної активності належать до інтеграції frontend. Для HTML-оболонки й статичних файлів використовується `Cache-Control: no-cache` для перевірки свіжості перед повторним використанням. API зберігає `no-store`.
+`GET /activities/{id}` з додатним цілим ID повертає HTML-оболонку; frontend показує на цій адресі сторінку плану, а старі посилання `/explore?activity={id}` перенаправляє на неї. Дані й доступ визначає `GET /api/activities/{id}`. Нечисловий або непозитивний ID отримує 422 від сервера. Для HTML-оболонки й статичних файлів використовується `Cache-Control: no-cache` для перевірки свіжості перед повторним використанням. API зберігає `no-store`.
 
-Swagger, ReDoc та HTTP OpenAPI доступні лише за `LINKUP_ENV=dev` або `development`. Порожнє, невідоме й production-середовище повертають 404. Поточна CSP може блокувати ресурси Swagger у dev.
+Режим production діє за замовчуванням: лише явне `LINKUP_ENV=dev` або `development` вмикає Swagger, ReDoc і HTTP OpenAPI, cookie без префікса `__Host-` і без `Secure` та автоматичний локальний секрет. Порожнє, невідоме чи помилково написане значення працює як production: документація повертає 404, cookie мають `__Host-` і `Secure`, а без `LINKUP_SECRET` застосунок не стартує. Браузери приймають `Secure`-cookie з `http://localhost` і `http://127.0.0.1`; для інших HTTP-адрес у локальній розробці потрібне `LINKUP_ENV=development`. За reverse proxy задай `LINKUP_ALLOWED_ORIGINS`. Поточна CSP може блокувати ресурси Swagger у dev.
 
 ## Заплановано
 

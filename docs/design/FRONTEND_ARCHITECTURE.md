@@ -216,4 +216,4 @@ Performance-оцінку Lighthouse не знімали: інструмент у
 
 Тести: `tests/frontend/*.test.mjs` (Node без залежностей) і `tests/security/test_frontend_security.py` (заборонені DOM-приймачі, CSP-сумісність, MIME модулів, ліцензії). Після інтеграції з PostgreSQL-бекендом Codex frontend сумісний зі старим і новим форматом 422, часом із суфіксом `Z` і станами `withdrawn/closed/left/removed`.
 
-Обмеження: деталі плану живуть на `/explore?activity=ID`, доки backend не віддає `index.html` для `/activities/{id}` (CODEX_HANDOFF, «Додаткові потреби»); `/static/` без `Cache-Control` (H-12).
+Деталі плану живуть на прямій адресі `/activities/{id}` (`routePattern` у `core/router.js`); старе `/explore?activity=ID` перенаправляється туди. Списки з серверною пагінацією використовують `api/pagination.js` і `components/load-more.js` («Показати ще»). `/static/` віддається з `Cache-Control: no-cache` (H-12 закрито Codex).
