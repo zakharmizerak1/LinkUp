@@ -10,6 +10,7 @@ user_interests = Table(
     "user_interests", Base.metadata,
     Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
     Column("interest_id", ForeignKey("interests.id", ondelete="CASCADE"), primary_key=True),
+    Index("ix_user_interests_interest_user", "interest_id", "user_id"),
 )
 
 class User(Base):
@@ -34,12 +35,14 @@ class Category(Base):
     __tablename__ = "categories"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
+    archived: Mapped[bool] = mapped_column(server_default=text("false"))
     activities: Mapped[list["Activity"]] = relationship(back_populates="category")
 
 class Interest(Base):
     __tablename__ = "interests"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(80), unique=True)
+    archived: Mapped[bool] = mapped_column(server_default=text("false"))
     users: Mapped[list[User]] = relationship(secondary=user_interests, back_populates="interests")
 
 class Activity(Base):
@@ -147,12 +150,19 @@ user_profiles = Table(
     Column("show_district", Boolean, nullable=False, server_default=text("false")),
     Column("show_interests", Boolean, nullable=False, server_default=text("true")),
     Column("show_history", Boolean, nullable=False, server_default=text("false")),
+    Column("onboarding_completed", Boolean, nullable=False, server_default=text("false")),
+    Column("show_gender", Boolean, nullable=False, server_default=text("false")),
+    Column("show_goals", Boolean, nullable=False, server_default=text("false")),
+    Column("show_preferences", Boolean, nullable=False, server_default=text("false")),
+    Column("show_photos", Boolean, nullable=False, server_default=text("false")),
+    CheckConstraint("NOT onboarding_completed OR birth_date IS NOT NULL", name="ck_profiles_completed_birth_date"),
 )
 
 user_goals = Table(
     "user_goals", Base.metadata,
     Column("user_id", Integer, ForeignKey("user_profiles.user_id", ondelete="CASCADE"), primary_key=True),
     Column("goal_id", Integer, ForeignKey("goals.id", ondelete="RESTRICT"), primary_key=True),
+    Index("ix_user_goals_goal_user", "goal_id", "user_id"),
 )
 
 user_preferences = Table(
@@ -177,6 +187,7 @@ user_preferred_categories = Table(
     "user_preferred_categories", Base.metadata,
     Column("user_id", Integer, ForeignKey("user_preferences.user_id", ondelete="CASCADE"), primary_key=True),
     Column("category_id", Integer, ForeignKey("categories.id", ondelete="RESTRICT"), primary_key=True),
+    Index("ix_user_preferred_categories_category_user", "category_id", "user_id"),
 )
 
 sessions = Table(
