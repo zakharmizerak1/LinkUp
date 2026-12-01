@@ -102,3 +102,24 @@ Swagger, ReDoc та HTTP OpenAPI доступні лише за `LINKUP_ENV=dev`
 | Соціальні зв’язки, особисті чати, сповіщення, відгуки | Заплановано за ТЗ. Наявний чат є груповим. |
 
 [Технічне завдання](REQUIREMENTS.md) · [Критерії приймання](ACCEPTANCE_CRITERIA.md)
+
+## Соціальний пакет і геопошук
+
+Перелічені маршрути заплановані. Серверні операції, умови видимості та залежності описані в [соціальному пакеті](SOCIAL_PACKAGE.md). Усі нові маршрути вимагають автентифікації. Для списків використовуються `offset`, `limit` і відповідь `{items, next_offset}`.
+
+| Метод і шлях | Вхід і відповідь |
+| --- | --- |
+| GET /api/me/blocks | Список `{user_id, created_at}` для власних блокувань. |
+| PUT /api/me/blocks/{user_id} · DELETE /api/me/blocks/{user_id} | Порожнє тіло, 204. Повтор ідемпотентний, самоблокування — 422. |
+| GET /api/friendships | Список `{user_id, status, outgoing}` для очікуваної або прийнятої дружби. |
+| POST /api/friendships | `{user_id}` → `{status: "pending"}`. |
+| PATCH /api/friendships/{user_id} | `{action: "accept"\|"reject"\|"withdraw"}` → `{status}`. |
+| DELETE /api/friendships/{user_id} | Видалення прийнятої дружби, 204. |
+| GET /api/me/favorites | Доступні картки `{id, title, starts_at}`. |
+| PUT /api/me/favorites/{activity_id} · DELETE /api/me/favorites/{activity_id} | Порожнє тіло, 204. Додавання вимагає доступу до активності. |
+| PUT /api/activities/{id}/invitations/{user_id} · DELETE /api/activities/{id}/invitations/{user_id} | Дія організатора, порожнє тіло, 204. |
+| GET /api/users/{id} | Дозволена проєкція `{id, name, bio, age, district_id}`, вік і район можуть бути null. |
+| GET /api/recommendations/users | Рекомендації `{id, name, common_interests, match_percent}`. |
+| GET /api/activities з `sort=distance` | Потрібні `lat`, `lon`, `radius_km`. Видача `{id, title, starts_at, distance_km}` лише для доступних точних локацій. |
+
+Майбутній HTTP-адаптер має віддавати 404 для відсутньої або недоступної цілі, 409 для конфлікту переходу і 422 для хибних параметрів. Виконавець дії визначається на сервері з автентифікованого запиту.
