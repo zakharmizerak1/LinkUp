@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from sqlalchemy import DateTime, TypeDecorator, create_engine, event, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
+from .sqlite_math import distance_km, jaccard_percent
+
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./linkup.db")
 def create_database_engine(url):
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
@@ -11,6 +13,9 @@ def create_database_engine(url):
         @event.listens_for(database_engine, "connect")
         def enable_foreign_keys(connection, _record):
             connection.execute("PRAGMA foreign_keys=ON")
+            connection.create_function("distance_km", 4, distance_km, deterministic=True)
+            connection.create_function("jaccard_percent", 2, jaccard_percent, deterministic=True)
+            connection.create_function("linkup_casefold", 1, str.casefold, deterministic=True)
     return database_engine
 
 
@@ -34,7 +39,7 @@ def utc_now():
 
 def prepare_sqlite(database_engine=engine):
     """Keep the existing SQLite schema available for local use."""
-    from .models import Activity, Conversation
+    from .models import Activity, Conversation, user_goals, user_interests, user_preferred_categories
 
     with database_engine.begin() as connection:
         Base.metadata.create_all(connection)
@@ -46,6 +51,16 @@ def prepare_sqlite(database_engine=engine):
 
         # Legacy SQLite files are upgraded additively; PostgreSQL uses Alembic.
         columns = {
+            "categories": {"archived": "BOOLEAN NOT NULL DEFAULT FALSE"},
+            "interests": {"archived": "BOOLEAN NOT NULL DEFAULT FALSE"},
+            "user_profiles": {
+                "onboarding_completed": "BOOLEAN NOT NULL DEFAULT FALSE "
+                                        "CHECK (NOT onboarding_completed OR birth_date IS NOT NULL)",
+                "show_gender": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "show_goals": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "show_preferences": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "show_photos": "BOOLEAN NOT NULL DEFAULT FALSE",
+            },
             "activities": {
                 "district_id": "INTEGER REFERENCES districts(id) ON DELETE RESTRICT",
                 "budget": "NUMERIC(12,2)",
@@ -56,6 +71,7 @@ def prepare_sqlite(database_engine=engine):
                 "activity_format": "VARCHAR(32)",
                 "photo_key": "TEXT",
                 "status": "VARCHAR(16) DEFAULT 'open' NOT NULL",
+                "visibility": "VARCHAR(16) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public','private'))",
                 "closed_at": "DATETIME",
             },
             "join_requests": {
@@ -69,6 +85,10 @@ def prepare_sqlite(database_engine=engine):
             for name, definition in definitions.items():
                 if name not in existing:
                     connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+        for table in (user_goals, user_interests, user_preferred_categories):
+            for index in table.indexes:
+                index.create(connection, checkfirst=True)
 
     with Session(bind=database_engine) as session, session.begin():
         missing = select(Activity.id).where(~Activity.conversation.has())
