@@ -321,3 +321,42 @@ def test_old_windows_do_not_count(client):
         db.execute(text("UPDATE rate_limit_hits SET window_start = :old"), {"old": utc_now() - timedelta(hours=2)})
         db.commit()
         assert security.hit(db, "search", "ip:192.0.2.1")[0] == 1
+
+
+ENV_PROBE = """
+import os
+from app import security
+print(security.PRODUCTION, security.SESSION_COOKIE, security._cookie_options()["secure"])
+"""
+
+
+@pytest.mark.parametrize("value, production", [
+    (None, True), ("", True), ("production", True), ("staging", True), ("Develop", True),
+    ("development", False), ("dev", False), (" DEV ", False),
+])
+def test_production_is_the_default_mode(value, production):
+    """Integration risk: only an explicit development value relaxes cookies, docs and secrets."""
+    import os
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if k != "LINKUP_ENV"}
+    if value is not None:
+        env["LINKUP_ENV"] = value
+    out = subprocess.run([sys.executable, "-c", ENV_PROBE], env=env, check=True,
+                         capture_output=True, text=True).stdout.split()
+    assert out == ([str(production), "__Host-linkup_session" if production else "linkup_session", str(production)])
+
+
+def test_production_refuses_to_invent_a_secret(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if k not in {"LINKUP_ENV", "LINKUP_SECRET"}}
+    env.update(DATABASE_URL="sqlite://", LINKUP_SECRET_FILE=str(tmp_path / "secret"))
+    run = subprocess.run([sys.executable, "-c", "import app.main"], env=env, capture_output=True, text=True)
+    assert run.returncode != 0 and "LINKUP_SECRET is required" in run.stderr
+    assert not (tmp_path / "secret").exists()
+    env["LINKUP_ENV"] = "development"
+    assert subprocess.run([sys.executable, "-c", "import app.main"], env=env).returncode == 0

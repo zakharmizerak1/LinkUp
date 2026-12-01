@@ -8,6 +8,8 @@ from sqlalchemy import create_engine, make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 os.environ.setdefault("LINKUP_SECRET", secrets.token_urlsafe(48))
+# The TestClient talks plain HTTP to http://testserver, so the suite runs in explicit development mode.
+os.environ.setdefault("LINKUP_ENV", "development")
 
 
 @pytest.fixture

@@ -39,7 +39,11 @@ from sqlalchemy.orm import Session
 from .database import utc_now
 from .models import User, rate_limit_hits, sessions
 
-PRODUCTION = os.getenv("LINKUP_ENV", "development").strip().lower() == "production"
+# Secure by default: anything except an explicit development value is treated as production, so a
+# missing, empty or mistyped LINKUP_ENV never relaxes cookies, API docs or secret handling.
+ENVIRONMENT = os.getenv("LINKUP_ENV", "").strip().lower()
+DEVELOPMENT = ENVIRONMENT in {"dev", "development"}
+PRODUCTION = not DEVELOPMENT
 
 
 def _seconds(name: str, default: int) -> int:
@@ -54,7 +58,8 @@ SESSION_IDLE = timedelta(seconds=_seconds("LINKUP_SESSION_IDLE_SECONDS", 2 * 360
 # Sliding expiry is written at most once per this interval to keep reads cheap.
 SESSION_TOUCH = timedelta(minutes=5)
 
-# `__Host-` requires Secure, which local http://127.0.0.1 cannot satisfy.
+# `__Host-` requires Secure. Browsers accept Secure cookies from http://localhost and 127.0.0.1, but
+# other plain-HTTP hosts need LINKUP_ENV=development.
 SESSION_COOKIE = "__Host-linkup_session" if PRODUCTION else "linkup_session"
 CSRF_COOKIE = "__Host-linkup_csrf" if PRODUCTION else "linkup_csrf"
 CSRF_HEADER = "X-CSRF-Token"

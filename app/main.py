@@ -1,9 +1,11 @@
 import base64, hashlib, hmac, os, re, secrets
+from collections import defaultdict
+from dataclasses import dataclass
 from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
-from fastapi import FastAPI, Depends, HTTPException, Query, Request, Response
+from fastapi import FastAPI, Depends, HTTPException, Path as PathParam, Query, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
@@ -28,7 +30,10 @@ class ApiValidationError(BaseModel):
     fields: dict[str, str] = Field(default_factory=dict)
 
 
-app = FastAPI(lifespan=lifespan, responses={422: {"model": ApiValidationError}}, title="LinkUp API", version="1.0.0", description="Пошук компанії для спільних активностей")
+docs_enabled = security.DEVELOPMENT
+app = FastAPI(docs_url="/docs" if docs_enabled else None,
+              redoc_url="/redoc" if docs_enabled else None,
+              openapi_url="/openapi.json" if docs_enabled else None, lifespan=lifespan, responses={422: {"model": ApiValidationError}}, title="LinkUp API", version="1.0.0", description="Пошук компанії для спільних активностей")
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
@@ -68,7 +73,10 @@ async def security_headers(request:Request,call_next):
     response.headers["X-Frame-Options"]="DENY"
     response.headers["Referrer-Policy"]="strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=()"
-    if request.url.path.startswith("/api/"): response.headers["Cache-Control"]="no-store"
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    elif request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
     response.headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"
     return response
 def load_secret():
@@ -76,6 +84,8 @@ def load_secret():
     if configured:
         if len(configured)<32: raise RuntimeError("LINKUP_SECRET має містити щонайменше 32 символи")
         return configured
+    if security.PRODUCTION:
+        raise RuntimeError("LINKUP_SECRET is required outside LINKUP_ENV=development")
     path=Path(os.getenv("LINKUP_SECRET_FILE", ".linkup_secret"))
     if path.exists(): return path.read_text().strip()
     value=secrets.token_urlsafe(48)
@@ -182,31 +192,88 @@ class StatusIn(BaseModel): status: str
 def user_dict(u: User):
     return {"id":u.id,"name":u.name,"email":u.email,"city":u.city,"bio":u.bio,"role":u.role,"interests":[{"id":i.id,"name":i.name} for i in u.interests]}
 
-def activity_dict(a: Activity, db: Session, viewer_id: int | None = None, full=False):
-    """Project an activity for one reader (H-01, SEC-004).
+@dataclass(frozen=True)
+class ListPage:
+    enabled: bool
+    limit: int
+    offset: int
 
-    Only the host and currently accepted participants see participant names, the exact `location`
-    and coordinates. Everyone else gets the count, city, district and time. Leaving or being removed
-    ends `active_participation()`, so access stops on the next request.
+    def apply(self, statement):
+        if not self.enabled:
+            return statement
+        return statement.offset(self.offset).limit(self.limit + 1)
+
+    def respond(self, rows, serialize):
+        if not self.enabled:
+            return serialize(rows)
+        next_offset = self.offset + self.limit if len(rows) > self.limit else None
+        return {"items": serialize(rows[:self.limit]), "next_offset": next_offset}
+
+
+def list_page(
+    paginate: bool = False, limit: int | None = Query(default=None, ge=1, le=50),
+    offset: int | None = Query(default=None, ge=0, le=2147483647),
+):
+    return ListPage(paginate or limit is not None or offset is not None, limit or 20, offset or 0)
+
+
+def activity_dict(a: Activity, db: Session, viewer_id: int | None = None, full=False):
+    """Project one activity for one reader. See `activity_items`."""
+    return activity_items([a], db, viewer_id, full)[0]
+
+
+def activity_items(activities, db: Session, viewer_id: int | None = None, full=False):
+    """Central, batched activity projection with the H-01 privacy rule (SEC-004).
+
+    Every API that returns an activity goes through here. Only the host and currently accepted
+    participants (`active_participation()`) see the exact `location`, coordinates and the
+    participant list. Everyone else - guests, outsiders, pending, rejected, withdrawn, removed and
+    left users - gets the public view: count, city, district, time and the public `host` card.
+    `requests` (the full application list) is added only when the reader is the host.
     """
-    accepted = participant_count(db, a.id) - 1
-    mine = db.scalar(select(JoinRequest).where(JoinRequest.activity_id==a.id, JoinRequest.user_id==viewer_id)) if viewer_id else None
-    privileged = viewer_id is not None and (viewer_id == a.host_id or (
-        mine is not None and mine.status == "accepted" and mine.ended_at is None))
+    if not activities:
+        return []
+    stmt = select(JoinRequest).options(joinedload(JoinRequest.user)).where(
+        JoinRequest.activity_id.in_([activity.id for activity in activities])
+    ).order_by(JoinRequest.created_at, JoinRequest.id)
+    if not full:
+        relevant = active_participation()
+        if viewer_id is not None:
+            relevant = or_(relevant, JoinRequest.user_id == viewer_id)
+        stmt = stmt.where(relevant)
+    by_activity = defaultdict(list)
+    for request in db.scalars(stmt):
+        by_activity[request.activity_id].append(request)
+    return [_serialize_activity(a, by_activity[a.id], viewer_id, full) for a in activities]
+
+
+def _serialize_activity(a, requests, viewer_id, full):
+    accepted_requests = [r for r in requests if r.status == "accepted" and r.ended_at is None]
+    accepted = len(accepted_requests)
+    mine = next((r for r in requests if r.user_id == viewer_id), None) if viewer_id is not None else None
+    is_host = viewer_id is not None and viewer_id == a.host_id
+    privileged = is_host or (mine is not None and mine.status == "accepted" and mine.ended_at is None)
     result = {"id":a.id,"title":a.title,"description":a.description,"category":{"id":a.category.id,"name":a.category.name},"city":a.city,"location":a.location if privileged else None,"starts_at":utc_isoformat(a.starts_at),"max_participants":a.max_participants,"participant_count":accepted+1,"spots_left":max(0,a.max_participants-accepted-1),"host":{"id":a.host.id,"name":a.host.name,"city":a.host.city},"my_request_status":mine.effective_status if mine else None,"my_request_id":mine.id if mine else None}
     result.update(status=a.status, district_id=a.district_id,
                   budget=float(a.budget) if a.budget is not None else None,
                   latitude=a.latitude if privileged else None, longitude=a.longitude if privileged else None,
                   age_min=a.age_min, age_max=a.age_max, activity_format=a.activity_format,
                   details_visible=privileged)
-    result["participants"]=[{"id":a.host.id,"name":a.host.name,"city":a.host.city,"role":"host"}]
+    # The participant list is private: the public host card lives in `host`, never here.
+    result["participants"] = []
     if privileged:
-        accepted_requests=db.scalars(select(JoinRequest).options(joinedload(JoinRequest.user)).where(JoinRequest.activity_id==a.id,active_participation()).order_by(JoinRequest.created_at)).all()
-        result["participants"] += [{"id":r.user.id,"name":r.user.name,"city":r.user.city,"role":"participant"} for r in accepted_requests]
-    if full and viewer_id == a.host_id:
-        requests = db.scalars(select(JoinRequest).options(joinedload(JoinRequest.user)).where(JoinRequest.activity_id==a.id).order_by(JoinRequest.created_at)).all()
-        result["requests"]=[{"id":r.id,"status":r.effective_status,"message":r.message,"user":{"id":r.user.id,"name":r.user.name,"city":r.user.city}} for r in requests]
+        result["participants"] = [{"id":a.host.id,"name":a.host.name,"city":a.host.city,"role":"host"}] + [
+            {"id": r.user.id, "name": r.user.name, "city": r.user.city, "role": "participant"}
+            for r in accepted_requests
+        ]
+    if full and is_host:
+        result["requests"] = [
+            {"id": r.id, "status": r.effective_status, "message": r.message,
+             "user": {"id": r.user.id, "name": r.user.name, "city": r.user.city}}
+            for r in requests
+        ]
     return result
+
 
 @app.get("/api/health")
 def health(): return {"status":"ok"}
@@ -338,20 +405,21 @@ def list_districts(db: Session = Depends(get_db)):
 @app.get("/api/activities")
 def list_activities(
     request: Request,
-    city: str | None = None,
+    city: str | None = Query(default=None, max_length=100),
     category_id: int | None = None,
     from_date: datetime | None = None,
     to_date: datetime | None = None,
-    q: str | None = None,
+    q: str | None = Query(default=None, max_length=100),
     spots: bool = False,
     category_ids: list[int] | None = Query(default=None),
     max_budget: Decimal | None = Query(default=None, ge=0, max_digits=12, decimal_places=2),
     viewer: User | None = Depends(optional_user),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
 ):
     security.enforce(db, "search", f"user:{viewer.id}" if viewer else f"ip:{security.client_ip(request)}")
     stmt=select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.status == "open", Activity.starts_at>=utc_now()).order_by(Activity.starts_at, Activity.id)
-    if city: stmt=stmt.where(Activity.city.ilike(f"%{city.strip()}%"))
+    if city: stmt=stmt.where(Activity.city.icontains(city.strip(), autoescape=True))
     if category_id is not None or category_ids:
         selected = [*category_ids] if category_ids else []
         if category_id is not None:
@@ -362,9 +430,17 @@ def list_activities(
     if from_date: stmt=stmt.where(Activity.starts_at>=naive_utc(from_date))
     if to_date: stmt=stmt.where(Activity.starts_at<=naive_utc(to_date))
     # `location` is private (H-01): matching on it would let anyone probe exact addresses.
-    if q: stmt=stmt.where(Activity.title.ilike(f"%{q}%") | Activity.description.ilike(f"%{q}%"))
-    items=db.scalars(stmt).unique().all(); result=[activity_dict(a,db,viewer.id if viewer else None) for a in items]
-    return [a for a in result if a["spots_left"]>0] if spots else result
+    if q:
+        stmt = stmt.where(or_(*(column.icontains(q, autoescape=True)
+                               for column in (Activity.title, Activity.description))))
+    if spots:
+        accepted = select(func.count()).where(
+            JoinRequest.activity_id == Activity.id, active_participation()
+        ).correlate(Activity).scalar_subquery()
+        stmt = stmt.where(Activity.max_participants > accepted + 1)
+    rows = db.scalars(page.apply(stmt)).all()
+    return page.respond(rows, lambda items: activity_items(items, db, viewer.id if viewer else None))
+
 
 def validate_activity_fields(db: Session, values: dict) -> None:
     district = values.get("district_id")
@@ -474,14 +550,31 @@ def update_request(request_id:int,data:StatusIn,user:User=Depends(current_user),
     return {"id": request.id, "status": request.effective_status}
 
 @app.get("/api/my/activities")
-def my_activities(user:User=Depends(current_user),db:Session=Depends(get_db)):
-    rows=db.scalars(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.host_id==user.id).order_by(Activity.starts_at)).unique().all()
-    return [activity_dict(a,db,user.id,True) for a in rows]
+def my_activities(user: User = Depends(current_user), db: Session = Depends(get_db),
+                  page: ListPage = Depends(list_page)):
+    stmt = select(Activity).options(joinedload(Activity.host), joinedload(Activity.category)).where(
+        Activity.host_id == user.id
+    ).order_by(Activity.starts_at, Activity.id)
+    return page.respond(db.scalars(page.apply(stmt)).all(),
+                        lambda items: activity_items(items, db, user.id, full=True))
+
 
 @app.get("/api/my/requests")
-def my_requests(user:User=Depends(current_user),db:Session=Depends(get_db)):
-    rows=db.scalars(select(JoinRequest).options(joinedload(JoinRequest.activity).joinedload(Activity.host),joinedload(JoinRequest.activity).joinedload(Activity.category)).where(JoinRequest.user_id==user.id).order_by(JoinRequest.created_at.desc())).all()
-    return [{"id":r.id,"status":r.effective_status,"message":r.message,"created_at":utc_isoformat(r.created_at),"activity":activity_dict(r.activity,db,user.id)} for r in rows]
+def my_requests(user: User = Depends(current_user), db: Session = Depends(get_db),
+                page: ListPage = Depends(list_page)):
+    stmt = select(JoinRequest).options(
+        joinedload(JoinRequest.activity).joinedload(Activity.host),
+        joinedload(JoinRequest.activity).joinedload(Activity.category),
+    ).where(JoinRequest.user_id == user.id).order_by(JoinRequest.created_at.desc(), JoinRequest.id.desc())
+
+    def serialize(rows):
+        cards = activity_items([row.activity for row in rows], db, user.id)
+        return [{"id": row.id, "status": row.effective_status, "message": row.message,
+                 "created_at": utc_isoformat(row.created_at), "activity": card}
+                for row, card in zip(rows, cards)]
+
+    return page.respond(db.scalars(page.apply(stmt)).all(), serialize)
+
 
 def can_chat(activity_id:int,user:User,db:Session)->bool:
     activity=db.get(Activity,activity_id)
@@ -490,16 +583,38 @@ def can_chat(activity_id:int,user:User,db:Session)->bool:
     return db.scalar(select(JoinRequest.id).where(JoinRequest.activity_id==activity_id,JoinRequest.user_id==user.id,active_participation())) is not None
 
 @app.get("/api/chats")
-def list_chats(user:User=Depends(current_user),db:Session=Depends(get_db)):
-    accepted_ids=select(JoinRequest.activity_id).where(JoinRequest.user_id==user.id,active_participation())
-    activities=db.scalars(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category),joinedload(Activity.conversation)).where(or_(Activity.host_id==user.id,Activity.id.in_(accepted_ids))).order_by(Activity.starts_at.desc())).unique().all()
-    result=[]
-    for activity in activities:
-        conversation=activity.conversation
-        if not conversation: continue
-        last=db.scalar(select(Message).where(Message.conversation_id==conversation.id).order_by(Message.created_at.desc(),Message.id.desc()).limit(1))
-        result.append({"conversation_id":conversation.id,"activity":activity_dict(activity,db,user.id),"last_message":({"body":last.body,"created_at":utc_isoformat(last.created_at),"sender_id":last.sender_id} if last else None)})
-    return result
+def list_chats(user: User = Depends(current_user), db: Session = Depends(get_db),
+               page: ListPage = Depends(list_page)):
+    accepted_ids = select(JoinRequest.activity_id).where(JoinRequest.user_id == user.id, active_participation())
+    stmt = select(Activity).join(Activity.conversation).options(
+        joinedload(Activity.host), joinedload(Activity.category), joinedload(Activity.conversation)
+    ).where(or_(Activity.host_id == user.id, Activity.id.in_(accepted_ids))).order_by(
+        Activity.starts_at.desc(), Activity.id.desc()
+    )
+
+    def serialize(rows):
+        if not rows:
+            return []
+        cards = activity_items(rows, db, user.id)
+        conversation_ids = [row.conversation.id for row in rows]
+        ranked = select(Message.id, func.row_number().over(
+            partition_by=Message.conversation_id, order_by=(Message.created_at.desc(), Message.id.desc())
+        ).label("position")).where(Message.conversation_id.in_(conversation_ids)).subquery()
+        latest = {message.conversation_id: message for message in db.scalars(
+            select(Message).join(ranked, ranked.c.id == Message.id).where(ranked.c.position == 1)
+        )}
+        result = []
+        for row, card in zip(rows, cards):
+            conversation_id = row.conversation.id
+            last = latest.get(conversation_id)
+            result.append({"conversation_id": conversation_id, "activity": card, "last_message": (
+                {"body": last.body, "created_at": utc_isoformat(last.created_at), "sender_id": last.sender_id}
+                if last else None
+            )})
+        return result
+
+    return page.respond(db.scalars(page.apply(stmt)).all(), serialize)
+
 
 @app.get("/api/chats/{conversation_id}/messages")
 def get_messages(conversation_id:int,user:User=Depends(current_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=200)):
@@ -538,29 +653,56 @@ def admin_overview(_:User=Depends(admin_user),db:Session=Depends(get_db)):
 
 @app.get("/api/admin/users")
 def admin_users(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=250),offset:int=Query(default=0,ge=0)):
-    rows=db.scalars(select(User).order_by(User.created_at.desc()).offset(offset).limit(limit)).all()
+    rows=db.scalars(select(User).order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit)).all()
     return [{"id":u.id,"name":u.name,"email":u.email,"city":u.city,"role":u.role,"created_at":utc_isoformat(u.created_at)} for u in rows]
 
 @app.get("/api/admin/activities")
 def admin_activities(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=250),offset:int=Query(default=0,ge=0)):
-    rows=db.scalars(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).order_by(Activity.created_at.desc()).offset(offset).limit(limit)).unique().all()
-    return [activity_dict(a,db,full=False) for a in rows]
+    rows=db.scalars(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).order_by(Activity.created_at.desc(), Activity.id.desc()).offset(offset).limit(limit)).unique().all()
+    return activity_items(rows, db)
 
-@app.delete("/api/admin/activities/{activity_id}",status_code=204)
-def admin_delete_activity(activity_id:int,_:User=Depends(admin_user),db:Session=Depends(get_db)):
+@app.get("/api/admin/actions")
+def admin_actions(
+    admin: User = Depends(admin_user), db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=50), offset: int = Query(default=0, ge=0, le=2147483647),
+):
+    table = moderation_actions
+    rows = db.execute(select(table).order_by(table.c.created_at.desc(), table.c.id.desc())
+                      .offset(offset).limit(limit + 1)).mappings().all()
+    return ListPage(True, limit, offset).respond(rows, lambda items: [
+        dict(row, created_at=utc_isoformat(row.created_at)) for row in items
+    ])
+
+
+class AdminCancelIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+    normalize_reason = field_validator("reason", mode="before")(trim_text)
+
+
+@app.delete("/api/admin/activities/{activity_id}", status_code=204)
+def admin_delete_activity(
+    activity_id: int, data: AdminCancelIn, admin: User = Depends(admin_user), db: Session = Depends(get_db),
+):
     activity = lock_activity(db, activity_id)
     finish_activity(db, activity, "cancelled")
     db.execute(moderation_actions.insert().values(
-        actor_id=_.id, target_activity_id=activity.id, action="cancel_activity", created_at=utc_now()
+        actor_id=admin.id, target_activity_id=activity.id, action="cancel_activity",
+        reason=data.reason, created_at=utc_now()
     ))
     db.commit()
 
 ROOT=Path(__file__).parent
 app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
 @app.get("/",include_in_schema=False)
-def index(): return FileResponse(ROOT/"static"/"index.html")
+def index():
+    return FileResponse(ROOT / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/activities/{activity_id}", include_in_schema=False)
+def activity_page(activity_id: int = PathParam(gt=0)):
+    return index()
 
 @app.get("/{page}",include_in_schema=False)
 def frontend_page(page:str):
     if page not in {"explore","how","profile","my-activities","chats","welcome","admin"}: raise HTTPException(404,"Сторінку не знайдено")
-    return FileResponse(ROOT/"static"/"index.html")
+    return index()

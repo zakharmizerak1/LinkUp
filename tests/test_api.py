@@ -76,7 +76,21 @@ def test_admin_access_and_logout_revokes_token(client):
     assert client.get("/api/admin/users",headers=auth(admin_token)).json()[0]["role"]=="admin"
     category=client.get("/api/categories").json()[0]["id"]
     activity=client.post("/api/activities",headers=auth(admin_token),json={"title":"Тестова зустріч","description":"","category_id":category,"city":"Львів","location":"Центр","starts_at":(utc_now()+timedelta(days=2)).isoformat(),"max_participants":3}).json()
-    assert client.delete(f"/api/admin/activities/{activity['id']}",headers=auth(admin_token)).status_code==204
+    cancel = f"/api/admin/activities/{activity['id']}"
+    assert client.delete(cancel, headers=auth(admin_token)).status_code == 422
+    assert client.request("DELETE", cancel, headers=auth(admin_token), json={"reason": "   "}).status_code == 422
+    ordinary_token = register(client, "audit-reader@example.test", "Звичайний користувач")
+    assert client.get("/api/admin/actions", headers=auth(ordinary_token)).status_code == 403
+    assert client.get("/api/admin/actions", headers=auth(admin_token)).json()["items"] == []
+    assert client.request("DELETE", cancel, headers=auth(admin_token),
+                          json={"reason": "  Зміна графіка  "}).status_code == 204
+    actions = client.get("/api/admin/actions?limit=1", headers=auth(admin_token)).json()
+    assert actions["next_offset"] is None
+    assert len(actions["items"]) == 1
+    item = actions["items"][0]
+    assert item["reason"] == "Зміна графіка"
+    assert item["target_activity_id"] == activity["id"] and item["actor_id"] == admin.id
+    assert item["action"] == "cancel_activity" and item["created_at"].endswith("Z")
     assert client.post("/api/auth/logout",headers=auth(admin_token)).status_code==200
     assert client.get("/api/me",headers=auth(admin_token)).status_code==401
 
@@ -197,3 +211,89 @@ def test_activity_round_trip_retains_instant_across_offsets(client):
     assert updated.json()["starts_at"] == "2031-10-26T01:30:00Z"
     params = {"from_date": "2031-10-26T03:30:00+02:00", "to_date": "2031-10-26T01:30:00Z"}
     assert [row["id"] for row in client.get("/api/activities", params=params).json()] == [activity["id"]]
+
+
+def test_literal_search_and_offset_pages(client):
+    from sqlalchemy import event
+
+    host = auth(register(client, "page-host@example.test", "Організатор"))
+    guest = auth(register(client, "page-guest@example.test", "Учасник"))
+    category = client.get("/api/categories").json()[0]["id"]
+    values = {
+        "city": "Львів", "category_id": category, "max_participants": 2,
+        "starts_at": (utc_now() + timedelta(days=2)).isoformat(),
+    }
+
+    def create(title):
+        response = client.post("/api/activities", headers=host, json=dict(values, title=title))
+        assert response.status_code == 201
+        return response.json()["id"]
+
+    special = create(r"25%_\off")
+    ordinary = create("Ordinary event")
+    third = create("Third event")
+    for needle in ("%", "_", "\\"):
+        assert [row["id"] for row in client.get("/api/activities", params={"q": needle}).json()] == [special]
+    for key in ("q", "city"):
+        assert client.get("/api/activities", params={key: "a" * 101}).status_code == 422
+    assert client.get("/api/activities?limit=51").status_code == 422
+    assert client.get("/api/activities?offset=9999999999999999999999").status_code == 422
+    assert isinstance(client.get("/api/activities").json(), list)
+
+    db_engine = client.testing_session.kw["bind"]
+    statements = []
+
+    def record(*_):
+        statements.append(1)
+
+    event.listen(db_engine, "before_cursor_execute", record)
+    try:
+        first = client.get("/api/activities?limit=1").json()
+        small_count = len(statements)
+        statements.clear()
+        whole_page = client.get("/api/activities?paginate=true").json()
+        assert len(statements) == small_count
+    finally:
+        event.remove(db_engine, "before_cursor_execute", record)
+    assert [row["id"] for row in whole_page["items"]] == [special, ordinary, third]
+    assert whole_page["next_offset"] is None
+    assert first["items"][0]["id"] == special and first["next_offset"] == 1
+    second = client.get("/api/activities?limit=1&offset=1").json()
+    assert second["items"][0]["id"] == ordinary
+
+    request = client.post(f"/api/activities/{special}/requests", headers=guest, json={}).json()
+    assert client.patch(f"/api/requests/{request['id']}", headers=host, json={"status": "accepted"}).status_code == 200
+    assert client.get("/api/activities?limit=1&spots=true").json()["items"][0]["id"] == ordinary
+    assert client.get("/api/my/activities?limit=1", headers=host).json()["next_offset"] == 1
+    assert client.get("/api/my/requests?limit=1", headers=guest).json()["items"][0]["id"] == request["id"]
+    assert client.get("/api/chats?limit=1", headers=guest).json()["items"][0]["activity"]["id"] == special
+
+
+def test_static_revalidation_and_activity_shell(client):
+    path = "/static/app.js"
+    first = client.get(path)
+    assert first.status_code == 200 and first.headers["cache-control"] == "no-cache"
+    repeated = client.get(path, headers={"If-None-Match": first.headers["etag"]})
+    assert repeated.status_code == 304 and repeated.headers["cache-control"] == "no-cache"
+    shell = client.get("/activities/123")
+    assert shell.status_code == 200 and shell.content == client.get("/").content
+    assert shell.headers["cache-control"] == "no-cache"
+    assert client.get("/activities/invalid").status_code == 422
+    assert client.get("/api/activities/123").status_code == 404
+
+
+@pytest.mark.parametrize("environment, expected", [("", 404), ("production", 404), ("development", 200)])
+def test_api_documentation_is_opt_in(environment, expected):
+    import os
+    import subprocess
+    import sys
+
+    code = """
+from fastapi.testclient import TestClient
+from app.main import app
+client = TestClient(app)
+assert [client.get(path).status_code for path in ('/docs', '/redoc', '/openapi.json')] == [EXPECTED] * 3
+"""
+    subprocess.run([sys.executable, "-c", code.replace("EXPECTED", str(expected))],
+                   env=dict(os.environ, LINKUP_ENV=environment, DATABASE_URL="sqlite://"),
+                   check=True)

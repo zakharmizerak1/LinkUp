@@ -35,7 +35,7 @@ def is_private_view(data):
 
 def is_public_view(data):
     return (data["location"] is None and data["latitude"] is None and data["longitude"] is None
-            and [p["role"] for p in data["participants"]] == ["host"] and data["details_visible"] is False
+            and data["participants"] == [] and data["host"]["name"] == "Організатор" and data["details_visible"] is False
             and data["participant_count"] == 2 and data["city"] == "Львів")
 
 
@@ -86,7 +86,8 @@ def test_access_ends_when_member_leaves_or_is_removed(client, private_world, how
     assert client.delete(f"/api/activities/{aid}/participants/{member_id}", headers=auth(actor)).status_code == 204
     member = auth(private_world["member"])
     data = client.get(f"/api/activities/{aid}", headers=member).json()
-    assert data["location"] is None and data["participants"][0]["role"] == "host" and len(data["participants"]) == 1
+    assert data["location"] is None and data["latitude"] is None and data["participants"] == []
+    assert data["host"]["name"] == "Організатор" and data["details_visible"] is False
     assert data["my_request_status"] == how
     assert SECRET_ADDRESS not in client.get("/api/my/requests", headers=member).text
     assert all(c["activity"]["id"] != aid for c in client.get("/api/chats", headers=member).json())

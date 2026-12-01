@@ -82,3 +82,35 @@ def test_sqlite_application_engine_enforces_foreign_keys_on_every_connection(tmp
                 connection.rollback()
     finally:
         engine.dispose()
+
+
+def test_migration_graph_has_a_single_head():
+    """Integration risk: two 0004 revisions branch from 0003; the merge revision must join them."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    script = ScriptDirectory.from_config(Config("alembic.ini"))
+    assert script.get_heads() == ["0005_merge_listing_rate_limits"]
+    merge = script.get_revision("0005_merge_listing_rate_limits")
+    assert set(merge.down_revision) == {"0004_listing_indexes", "0004_claude_rate_limits"}
+
+
+@pytest.mark.parametrize("previous_head", ["0004_listing_indexes", "0004_claude_rate_limits"])
+def test_postgresql_upgrades_from_either_previous_branch(alembic_config, previous_head):
+    """A database deployed from main or from claude/design-security reaches the merged head."""
+    config = alembic_config
+    connection = config.attributes["connection"]
+    command.upgrade(config, previous_head)
+    connection.commit()
+    command.upgrade(config, "head")
+    connection.commit()
+    assert set(inspect(connection).get_table_names()) == set(Base.metadata.tables) | {"alembic_version"}
+    connection.rollback()
+    command.check(config)
+    connection.rollback()
+    command.downgrade(config, "0003_activity_sql")
+    connection.commit()
+    assert "rate_limit_hits" not in inspect(connection).get_table_names()
+    connection.rollback()
+    command.upgrade(config, "head")
+    connection.commit()

@@ -97,7 +97,7 @@ def test_public_activity_never_exposes_contact_data(client, world):
 
 def test_anonymous_visitor_does_not_see_participants(client, world):
     data = client.get(f"/api/activities/{world['activity']['id']}").json()
-    assert all(p["role"] == "host" for p in data.get("participants", []))
+    assert data["participants"] == [] and data["host"]["id"]
 
 
 @vuln("SEC-005", "user profiles are readable without authentication by sequential ID")
@@ -119,7 +119,6 @@ def test_whitespace_only_required_fields_are_rejected(client, field):
     assert response.status_code == 422
 
 
-@vuln("SEC-016", "search text has no length limit")
 def test_search_query_length_is_bounded(client):
     assert client.get("/api/activities", params={"q": "a" * 5000}).status_code == 422
 
