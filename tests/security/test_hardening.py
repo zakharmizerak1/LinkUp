@@ -85,9 +85,13 @@ def test_validation_errors_do_not_echo_password(client):
 # --- Public data exposure ---------------------------------------------------------------------
 
 def test_public_profile_exposes_only_public_fields(client):
-    register(client, "alice@example.com", "Аліса")
-    profile = client.get("/api/users/1").json()
-    assert set(profile) == {"id", "name", "city", "bio", "interests"}
+    alice = register(client, "alice@example.com", "Аліса")
+    assert client.put("/api/me/onboarding", headers=auth(alice), json={
+        "name": "Аліса", "birth_date": "2000-01-01",
+    }).status_code == 200
+    bob = register(client, "bob@example.com", "Боб")
+    profile = client.get("/api/users/1", headers=auth(bob)).json()
+    assert set(profile) == {"id", "name", "bio", "age", "district_id"}
 
 
 def test_public_activity_never_exposes_contact_data(client, world):
@@ -100,9 +104,9 @@ def test_anonymous_visitor_does_not_see_participants(client, world):
     assert data["participants"] == [] and data["host"]["id"]
 
 
-@vuln("SEC-005", "user profiles are readable without authentication by sequential ID")
 def test_profiles_require_authentication(client):
     register(client, "alice@example.com")
+    client.cookies.clear()
     assert client.get("/api/users/1").status_code == 401
 
 
@@ -216,19 +220,27 @@ def test_unknown_or_traversal_paths_return_404(client):
         assert client.get(path).status_code == 404
 
 
-def test_foreign_keys_enforced_on_app_engine():
-    """SEC-019: the application engine must reject orphan rows (SQLite pragma or native PostgreSQL FK)."""
+@pytest.mark.parametrize("dialect", ["sqlite", "postgresql"])
+def test_foreign_keys_enforced_on_app_engine(request, tmp_path, dialect):
+    """SEC-019: the application engine must reject orphan rows in an isolated schema."""
+    from alembic import command
     from sqlalchemy.exc import IntegrityError
-    from app.database import engine
+    from app.database import Base, create_database_engine
+
+    if dialect == "sqlite":
+        engine = create_database_engine(f"sqlite:///{(tmp_path / 'fk.db').as_posix()}")
+        request.addfinalizer(engine.dispose)
+        Base.metadata.create_all(engine)
+    else:
+        engine = request.getfixturevalue("postgres_engine")
+        command.upgrade(request.getfixturevalue("alembic_config"), "head")
     with engine.connect() as connection:
-        if engine.dialect.name == "sqlite":
-            assert connection.execute(text("PRAGMA foreign_keys")).scalar() == 1
-            return
-        transaction = connection.begin()
-        try:
-            with pytest.raises(IntegrityError) as caught:
-                connection.execute(text("INSERT INTO join_requests (activity_id, user_id, status, message, created_at) "
-                                        "VALUES (-1, -1, 'pending', '', now())"))
-            assert getattr(caught.value.orig, "sqlstate", None) == "23503"  # foreign_key_violation
-        finally:
-            transaction.rollback()
+        if dialect == "sqlite":
+            assert connection.scalar(text("PRAGMA foreign_keys")) == 1
+        with pytest.raises(IntegrityError) as caught:
+            connection.execute(text(
+                "INSERT INTO join_requests (activity_id, user_id, status, message, created_at) "
+                "VALUES (-1, -1, 'pending', '', CURRENT_TIMESTAMP)"
+            ))
+        if dialect == "postgresql":
+            assert caught.value.orig.sqlstate == "23503"

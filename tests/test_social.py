@@ -214,3 +214,34 @@ def test_postgresql_social_upgrade_preserves_existing_activity(alembic_config):
     command.downgrade(config, "0005_profiles_onboarding")
     assert connection.scalar(select(Activity.title)) == "Old activity"
     connection.rollback()
+
+
+def test_concurrent_direct_send_vs_block(social_engine, setup_data):
+    from app.social_api import _find_pair, _open_chat, _send_direct
+    from app.social_schema import direct_messages
+
+    with Session(social_engine) as db, db.begin():
+        change_friendship(db, 1, 2, "request")
+        change_friendship(db, 2, 1, "accept")
+        chat = _open_chat(db, 1, 2)["conversation_id"]
+
+    outcome, _ = _race(social_engine, lambda db: _send_direct(db, 1, chat, "Atomic message"),
+                       lambda db: block_user(db, 2, 1))
+    with Session(social_engine) as db:
+        with pytest.raises(SocialError, match="not_found"):
+            _find_pair(db, 1, chat)
+        assert db.scalar(select(func.count()).select_from(direct_messages)) == (
+            0 if outcome == "not_found" else 1
+        )
+
+
+def test_geographic_coordinates_are_removed_from_uvicorn_log():
+    from logging import LogRecord
+
+    from app.privacy_logging import GeographicQueryFilter
+
+    args = ("test", "GET", "/api/activities?l%61t=49.84&lon=24.03&radius_km=1", "1.1", 200)
+    record = LogRecord("uvicorn.access", 20, "", 0, "%s %s %s %s %s", args, None)
+    assert GeographicQueryFilter().filter(record)
+    assert "49.84" not in record.getMessage()
+    assert record.args[2] == "/api/activities"

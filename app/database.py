@@ -6,9 +6,9 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from .sqlite_math import distance_km, jaccard_percent
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./linkup.db")
-def create_database_engine(url):
+def create_database_engine(url, **engine_options):
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
-    database_engine = create_engine(url, connect_args=connect_args, hide_parameters=True)
+    database_engine = create_engine(url, connect_args=connect_args, hide_parameters=True, **engine_options)
     if database_engine.dialect.name == "sqlite":
         @event.listens_for(database_engine, "connect")
         def enable_foreign_keys(connection, _record):

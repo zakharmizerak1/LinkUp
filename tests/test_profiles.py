@@ -169,7 +169,7 @@ def test_sqlite_legacy_additive_compatibility(tmp_path):
         engine.dispose()
 
 
-def test_people_search_route_is_not_registered():
+def test_people_search_route_is_registered():
     from app.main import app
 
-    assert "/api/users" not in app.openapi()["paths"]
+    assert "get" in app.openapi()["paths"]["/api/users"]

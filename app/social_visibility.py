@@ -33,10 +33,12 @@ def activity_participant(viewer_id: int):
     return select(1).where(
         JoinRequest.activity_id == Activity.id, JoinRequest.user_id == viewer_id,
         active_participation(),
-    ).exists()
+    ).correlate(Activity).exists()
 
 
-def visible_activity(viewer_id: int):
+def visible_activity(viewer_id: int | None):
+    if viewer_id is None:
+        return Activity.visibility == "public"
     invite = activity_invitations.c
     invited = select(1).where(
         invite.activity_id == Activity.id, invite.invitee_id == viewer_id, invite.revoked_at.is_(None),
@@ -48,8 +50,12 @@ def visible_activity(viewer_id: int):
     )
 
 
+def group_chat_allowed(viewer_id: int):
+    return or_(Activity.host_id == viewer_id, activity_participant(viewer_id))
+
+
 def exact_location_allowed(viewer_id: int):
     return and_(
         without_block(viewer_id, Activity.host_id),
-        or_(Activity.host_id == viewer_id, activity_participant(viewer_id)),
+        group_chat_allowed(viewer_id),
     )

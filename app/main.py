@@ -5,27 +5,35 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Literal
 from fastapi import FastAPI, Depends, HTTPException, Path as PathParam, Query, Request, Response
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select, func, or_
+from sqlalchemy import case, false, select, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from .database import engine, get_db, naive_utc, prepare_sqlite, utc_isoformat, utc_now
 from .participation import active_participation, finish_activity, lock_activity, participant_count, require_open, resolve_request
+from .privacy_logging import install_geographic_log_filter
 from .models import User, Category, Interest, Activity, JoinRequest, Conversation, Message, districts, moderation_actions, user_profiles
 from . import security
+from .social import _lock_pair, _lock_users, SocialError
+from .social_api import ActivityFormat, social_router
+from .profiles import read_profile
+from .social_visibility import exact_location_allowed, group_chat_allowed, visible_activity, without_block
 
 @asynccontextmanager
 async def lifespan(_app):
+    install_geographic_log_filter()
     if engine.dialect.name == "sqlite":
         prepare_sqlite()
     yield
 
 class ApiValidationError(BaseModel):
+    code: str = "validation_error"
     detail: str
     fields: dict[str, str] = Field(default_factory=dict)
 
@@ -34,6 +42,20 @@ docs_enabled = security.DEVELOPMENT
 app = FastAPI(docs_url="/docs" if docs_enabled else None,
               redoc_url="/redoc" if docs_enabled else None,
               openapi_url="/openapi.json" if docs_enabled else None, lifespan=lifespan, responses={422: {"model": ApiValidationError}}, title="LinkUp API", version="1.0.0", description="Пошук компанії для спільних активностей")
+
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, error: HTTPException):
+    if not request.url.path.startswith("/api/"):
+        return await http_exception_handler(request, error)
+    code = getattr(error, "code", None) or {
+        400: "bad_request", 401: "auth_required", 403: "forbidden", 404: "not_found",
+        409: "conflict", 422: "validation_error", 429: "rate_limited",
+    }.get(error.status_code, "request_failed")
+    body = {"detail": error.detail, "code": code}
+    if getattr(error, "fields", None) is not None:
+        body["fields"] = error.fields
+    return JSONResponse(status_code=error.status_code, content=body, headers=error.headers)
+
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, error: RequestValidationError):
@@ -49,8 +71,12 @@ async def validation_error(request: Request, error: RequestValidationError):
     for issue in error.errors():
         location = issue["loc"]
         field = ".".join(str(part) for part in location[1:]) if issue["type"] != "json_invalid" else ""
-        fields.setdefault(field or "_request", messages.get(issue["type"], "Некоректне значення"))
-    return JSONResponse(status_code=422, content={"detail": "Перевір поля форми", "fields": fields})
+        if issue["type"] == "profile_field":
+            leaf = issue["ctx"]["field"]
+            fields.setdefault(f"{field}.{leaf}" if field else leaf, issue["msg"])
+        else:
+            fields.setdefault(field or "_request", messages.get(issue["type"], "Некоректне значення"))
+    return JSONResponse(status_code=422, content={"detail": "Перевір поля форми", "code": "validation_error", "fields": fields})
 
 
 @app.middleware("http")
@@ -126,6 +152,9 @@ def optional_user(request: Request, db: Session = Depends(get_db)) -> User | Non
     auth = security.resolve_session(request, db)
     return auth.user if auth else None
 
+app.include_router(social_router(current_user))
+
+
 def admin_user(user:User=Depends(current_user)) -> User:
     if user.role!="admin": raise HTTPException(403,"Доступ лише для адміністратора")
     return user
@@ -176,7 +205,8 @@ class ActivityIn(BaseModel):
     longitude: float | None = Field(default=None, ge=-180, le=180)
     age_min: int | None = Field(default=None, ge=0, le=150)
     age_max: int | None = Field(default=None, ge=0, le=150)
-    activity_format: str | None = Field(default=None, max_length=32)
+    activity_format: ActivityFormat | None = None
+    visibility: Literal["public", "private"] = "public"
 
     normalize_required_text = field_validator("title", "city", mode="before")(trim_text)
 
@@ -233,6 +263,10 @@ def activity_items(activities, db: Session, viewer_id: int | None = None, full=F
     """
     if not activities:
         return []
+    activity_ids = [activity.id for activity in activities]
+    access = select(Activity.id, exact_location_allowed(viewer_id) if viewer_id is not None else
+                    false()).where(Activity.id.in_(activity_ids), visible_activity(viewer_id))
+    visible = {activity_id: privileged for activity_id, privileged in db.execute(access)}
     stmt = select(JoinRequest).options(joinedload(JoinRequest.user)).where(
         JoinRequest.activity_id.in_([activity.id for activity in activities])
     ).order_by(JoinRequest.created_at, JoinRequest.id)
@@ -244,17 +278,21 @@ def activity_items(activities, db: Session, viewer_id: int | None = None, full=F
     by_activity = defaultdict(list)
     for request in db.scalars(stmt):
         by_activity[request.activity_id].append(request)
-    return [_serialize_activity(a, by_activity[a.id], viewer_id, full) for a in activities]
+    others = {r.user_id for requests in by_activity.values() for r in requests}
+    allowed = (set(db.scalars(select(User.id).where(User.id.in_(others), without_block(viewer_id, User.id))))
+               if viewer_id is not None and others else set())
+    return [_serialize_activity(a, by_activity[a.id], viewer_id, full, visible[a.id], allowed)
+            if a.id in visible else None for a in activities]
 
 
-def _serialize_activity(a, requests, viewer_id, full):
+def _serialize_activity(a, requests, viewer_id, full, privileged, allowed):
     accepted_requests = [r for r in requests if r.status == "accepted" and r.ended_at is None]
     accepted = len(accepted_requests)
     mine = next((r for r in requests if r.user_id == viewer_id), None) if viewer_id is not None else None
     is_host = viewer_id is not None and viewer_id == a.host_id
-    privileged = is_host or (mine is not None and mine.status == "accepted" and mine.ended_at is None)
+    privileged = bool(privileged)
     result = {"id":a.id,"title":a.title,"description":a.description,"category":{"id":a.category.id,"name":a.category.name},"city":a.city,"location":a.location if privileged else None,"starts_at":utc_isoformat(a.starts_at),"max_participants":a.max_participants,"participant_count":accepted+1,"spots_left":max(0,a.max_participants-accepted-1),"host":{"id":a.host.id,"name":a.host.name,"city":a.host.city},"my_request_status":mine.effective_status if mine else None,"my_request_id":mine.id if mine else None}
-    result.update(status=a.status, district_id=a.district_id,
+    result.update(status=a.status, visibility=a.visibility, district_id=a.district_id,
                   budget=float(a.budget) if a.budget is not None else None,
                   latitude=a.latitude if privileged else None, longitude=a.longitude if privileged else None,
                   age_min=a.age_min, age_max=a.age_max, activity_format=a.activity_format,
@@ -264,13 +302,13 @@ def _serialize_activity(a, requests, viewer_id, full):
     if privileged:
         result["participants"] = [{"id":a.host.id,"name":a.host.name,"city":a.host.city,"role":"host"}] + [
             {"id": r.user.id, "name": r.user.name, "city": r.user.city, "role": "participant"}
-            for r in accepted_requests
+            for r in accepted_requests if r.user_id in allowed
         ]
     if full and is_host:
         result["requests"] = [
             {"id": r.id, "status": r.effective_status, "message": r.message,
              "user": {"id": r.user.id, "name": r.user.name, "city": r.user.city}}
-            for r in requests
+            for r in requests if r.user_id in allowed
         ]
     return result
 
@@ -307,7 +345,7 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
     email=data.email.strip().lower()
     if db.scalar(select(User).where(User.email==email)): raise HTTPException(409,"Ця електронна адреса вже зареєстрована")
     user=User(name=data.name.strip(),email=email,password_hash=hash_password(data.password),city=data.city.strip())
-    selected=db.scalars(select(Interest).where(Interest.id.in_(data.interest_ids))).all() if data.interest_ids else []
+    selected=db.scalars(select(Interest).where(Interest.id.in_(data.interest_ids), Interest.archived.is_(False))).all() if data.interest_ids else []
     if len(selected)!=len(set(data.interest_ids)): raise HTTPException(400,"Один або кілька інтересів не знайдено")
     user.interests=selected
     db.add(user)
@@ -375,27 +413,25 @@ def change_password(data: PasswordIn, request: Request, response: Response, auth
     return {"status":"ok"}
 
 @app.get("/api/me")
-def me(user: User=Depends(current_user)): return user_dict(user)
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return user_dict(user) | read_profile(db, user.id)
 
 @app.put("/api/me")
 def update_me(data: ProfileIn, user: User=Depends(current_user), db: Session=Depends(get_db)):
     security.enforce(db, "profile_update_hour", str(user.id))
+    _lock_users(db, user.id)
     user.name=data.name.strip(); user.city=data.city.strip(); user.bio=data.bio.strip()
-    interests=db.scalars(select(Interest).where(Interest.id.in_(data.interest_ids))).all() if data.interest_ids else []
+    interests=db.scalars(select(Interest).where(Interest.id.in_(data.interest_ids), Interest.archived.is_(False))).all() if data.interest_ids else []
     if len(interests)!=len(set(data.interest_ids)): raise HTTPException(400,"Один або кілька інтересів не знайдено")
     user.interests=interests; db.commit(); db.refresh(user); return user_dict(user)
 
-@app.get("/api/users/{user_id}")
-def get_user(user_id: int, db: Session=Depends(get_db)):
-    user=db.get(User,user_id)
-    if not user: raise HTTPException(404,"Користувача не знайдено")
-    return {"id":user.id,"name":user.name,"city":user.city,"bio":user.bio,"interests":[i.name for i in user.interests]}
+
 
 @app.get("/api/categories")
-def categories(db: Session=Depends(get_db)): return [{"id":c.id,"name":c.name} for c in db.scalars(select(Category).order_by(Category.name))]
+def categories(db: Session=Depends(get_db)): return [{"id":c.id,"name":c.name} for c in db.scalars(select(Category).where(Category.archived.is_(False)).order_by(Category.name))]
 
 @app.get("/api/interests")
-def interests(db: Session=Depends(get_db)): return [{"id":i.id,"name":i.name} for i in db.scalars(select(Interest).order_by(Interest.name))]
+def interests(db: Session=Depends(get_db)): return [{"id":i.id,"name":i.name} for i in db.scalars(select(Interest).where(Interest.archived.is_(False)).order_by(Interest.name))]
 
 @app.get("/api/districts")
 def list_districts(db: Session = Depends(get_db)):
@@ -413,12 +449,35 @@ def list_activities(
     spots: bool = False,
     category_ids: list[int] | None = Query(default=None),
     max_budget: Decimal | None = Query(default=None, ge=0, max_digits=12, decimal_places=2),
+    sort: Literal["date", "distance"] = "date",
+    lat: float | None = Query(default=None, ge=-90, le=90),
+    lon: float | None = Query(default=None, ge=-180, le=180),
+    radius_km: float | None = Query(default=None, gt=0, allow_inf_nan=False),
     viewer: User | None = Depends(optional_user),
     page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
 ):
     security.enforce(db, "search", f"user:{viewer.id}" if viewer else f"ip:{security.client_ip(request)}")
-    stmt=select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.status == "open", Activity.starts_at>=utc_now()).order_by(Activity.starts_at, Activity.id)
+    viewer_id = viewer.id if viewer else None
+    stmt = select(Activity).options(joinedload(Activity.host), joinedload(Activity.category)).where(
+        Activity.status == "open", Activity.starts_at >= utc_now(), visible_activity(viewer_id),
+    )
+    distance = None
+    geo = (lat, lon, radius_km)
+    if sort == "distance" or any(value is not None for value in geo):
+        if any(value is None for value in geo):
+            raise HTTPException(422, "Потрібні lat, lon та radius_km")
+        if viewer is None:
+            raise HTTPException(401, "Потрібна авторизація")
+        allowed = exact_location_allowed(viewer.id)
+        distance = case((allowed, func.distance_km(lat, lon, Activity.latitude, Activity.longitude)))
+        stmt = stmt.add_columns(distance.label("distance_km")).where(
+            allowed, Activity.latitude.is_not(None), Activity.longitude.is_not(None), distance <= radius_km,
+        )
+        if sort == "distance":
+            stmt = stmt.order_by(distance)
+        page = ListPage(True, page.limit, page.offset)
+    stmt = stmt.order_by(Activity.starts_at, Activity.id)
     if city: stmt=stmt.where(Activity.city.icontains(city.strip(), autoescape=True))
     if category_id is not None or category_ids:
         selected = [*category_ids] if category_ids else []
@@ -438,8 +497,17 @@ def list_activities(
             JoinRequest.activity_id == Activity.id, active_participation()
         ).correlate(Activity).scalar_subquery()
         stmt = stmt.where(Activity.max_participants > accepted + 1)
+    if distance is not None:
+        rows = db.execute(page.apply(stmt)).all()
+
+        def serialize_geo(items):
+            cards = activity_items([row[0] for row in items], db, viewer_id)
+            return [dict(card, distance_km=row.distance_km) for row, card in zip(items, cards)
+                    if card is not None and card["details_visible"]]
+
+        return page.respond(rows, serialize_geo)
     rows = db.scalars(page.apply(stmt)).all()
-    return page.respond(rows, lambda items: activity_items(items, db, viewer.id if viewer else None))
+    return page.respond(rows, lambda items: [card for card in activity_items(items, db, viewer_id) if card is not None])
 
 
 def validate_activity_fields(db: Session, values: dict) -> None:
@@ -456,7 +524,7 @@ def validate_activity_fields(db: Session, values: dict) -> None:
 @app.post("/api/activities", status_code=201)
 def create_activity(data: ActivityIn, user: User=Depends(current_user), db: Session=Depends(get_db)):
     security.enforce(db, "activity_create_day", str(user.id))
-    if not db.get(Category,data.category_id): raise HTTPException(400,"Категорію не знайдено")
+    if not db.scalar(select(Category.id).where(Category.id == data.category_id, Category.archived.is_(False))): raise HTTPException(400,"Категорію не знайдено")
     if data.starts_at<=utc_now(): raise HTTPException(400,"Дата активності має бути в майбутньому")
     values=data.model_dump(); values.update(city=data.city.strip(),title=data.title.strip(),location=data.location.strip())
     validate_activity_fields(db, values)
@@ -466,23 +534,28 @@ def create_activity(data: ActivityIn, user: User=Depends(current_user), db: Sess
 
 @app.get("/api/activities/{activity_id}")
 def get_activity(activity_id: int, viewer: User | None = Depends(optional_user), db: Session=Depends(get_db)):
-    a=db.scalar(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.id==activity_id))
+    a=db.scalar(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.id==activity_id, visible_activity(viewer.id if viewer else None)))
     if not a: raise HTTPException(404,"Активність не знайдено")
     if a.status == "cancelled" and (not viewer or not can_chat(a.id, viewer, db)):
         raise HTTPException(404, "Активність не знайдено")
-    return activity_dict(a,db,viewer.id if viewer else None,full=bool(viewer and viewer.id==a.host_id))
+    card = activity_dict(a, db, viewer.id if viewer else None, full=bool(viewer and viewer.id == a.host_id))
+    if card is None:
+        raise HTTPException(404, "Активність не знайдено")
+    return card
 
 @app.put("/api/activities/{activity_id}")
 def update_activity(activity_id: int, data: ActivityIn, user: User=Depends(current_user), db: Session=Depends(get_db)):
     security.enforce(db, "activity_update_hour", str(user.id))
     a = lock_activity(db, activity_id)
+    if db.scalar(select(Activity.id).where(Activity.id == activity_id, visible_activity(user.id))) is None:
+        raise HTTPException(404, "Активність не знайдено")
     if a.host_id!=user.id: raise HTTPException(403,"Редагувати може лише автор")
     require_open(a)
-    if not db.get(Category,data.category_id): raise HTTPException(400,"Категорію не знайдено")
+    if not db.scalar(select(Category.id).where(Category.id == data.category_id, Category.archived.is_(False))): raise HTTPException(400,"Категорію не знайдено")
     if data.starts_at <= utc_now(): raise HTTPException(400,"Дата активності має бути в майбутньому")
     if data.max_participants < participant_count(db, a.id):
         raise HTTPException(400, "Ліміт не може бути меншим за кількість учасників")
-    optional = ("district_id", "budget", "latitude", "longitude", "age_min", "age_max", "activity_format")
+    optional = ("district_id", "budget", "latitude", "longitude", "age_min", "age_max", "activity_format", "visibility")
     values = data.model_dump()
     for field in optional:
         if field not in data.model_fields_set:
@@ -496,6 +569,8 @@ def update_activity(activity_id: int, data: ActivityIn, user: User=Depends(curre
 @app.delete("/api/activities/{activity_id}",status_code=204)
 def delete_activity(activity_id:int,user:User=Depends(current_user),db:Session=Depends(get_db)):
     a = lock_activity(db, activity_id)
+    if db.scalar(select(Activity.id).where(Activity.id == activity_id, visible_activity(user.id))) is None:
+        raise HTTPException(404, "Активність не знайдено")
     if a.host_id != user.id:
         raise HTTPException(403, "Скасувати може лише організатор")
     finish_activity(db, a, "cancelled")
@@ -505,6 +580,8 @@ def delete_activity(activity_id:int,user:User=Depends(current_user),db:Session=D
 @app.post("/api/activities/{activity_id}/complete", status_code=204)
 def complete_activity(activity_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     activity = lock_activity(db, activity_id)
+    if db.scalar(select(Activity.id).where(Activity.id == activity_id, visible_activity(user.id))) is None:
+        raise HTTPException(404, "Активність не знайдено")
     if activity.host_id != user.id:
         raise HTTPException(403, "Завершити може лише організатор")
     if activity.starts_at > utc_now():
@@ -517,6 +594,11 @@ def complete_activity(activity_id: int, user: User = Depends(current_user), db: 
 def remove_participant(activity_id: int, participant_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
     security.enforce(db, "decision_hour", str(user.id))
     activity = lock_activity(db, activity_id)
+    member_leaving = participant_id == user.id and can_chat(activity_id, user, db)
+    if not member_leaving and db.scalar(
+        select(Activity.id).where(Activity.id == activity_id, visible_activity(user.id))
+    ) is None:
+        raise HTTPException(404, "Активність не знайдено")
     if activity.host_id != user.id and participant_id != user.id:
         raise HTTPException(403, "Потрібні права організатора або учасника")
     require_open(activity)
@@ -532,7 +614,17 @@ def remove_participant(activity_id: int, participant_id: int, user: User = Depen
 @app.post("/api/activities/{activity_id}/requests",status_code=201)
 def request_join(activity_id:int,data:RequestIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
     security.enforce(db, "join_day", str(user.id))
+    host_id = db.scalar(select(Activity.host_id).where(Activity.id == activity_id, visible_activity(user.id)))
+    if host_id is None:
+        raise HTTPException(404, "Активність не знайдено")
+    if host_id != user.id:
+        try:
+            _lock_pair(db, user.id, host_id)
+        except SocialError as exc:
+            raise HTTPException(404, "Активність не знайдено") from exc
     a = lock_activity(db, activity_id)
+    if db.scalar(select(Activity.id).where(Activity.id == activity_id, visible_activity(user.id))) is None:
+        raise HTTPException(404, "Активність не знайдено")
     if a.host_id==user.id: raise HTTPException(400,"Автор уже є учасником")
     require_open(a)
     existing=db.scalar(select(JoinRequest).where(JoinRequest.activity_id==activity_id,JoinRequest.user_id==user.id))
@@ -545,6 +637,21 @@ def request_join(activity_id:int,data:RequestIn,user:User=Depends(current_user),
 @app.patch("/api/requests/{request_id}")
 def update_request(request_id:int,data:StatusIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
     security.enforce(db, "decision_hour", str(user.id))
+    target = db.execute(select(JoinRequest.user_id, Activity.id, Activity.host_id).join(
+        Activity, Activity.id == JoinRequest.activity_id,
+    ).where(JoinRequest.id == request_id, visible_activity(user.id))).one_or_none()
+    if target is None:
+        raise HTTPException(404, "Заявку не знайдено")
+    applicant, activity_id, host_id = target
+    if user.id in (host_id, applicant) and host_id != applicant:
+        try:
+            _lock_pair(db, host_id, applicant)
+        except SocialError as exc:
+            raise HTTPException(404, "Заявку не знайдено") from exc
+        lock_activity(db, activity_id)
+        if db.scalar(select(Activity.id).where(Activity.id == activity_id,
+                                                visible_activity(applicant))) is None:
+            raise HTTPException(404, "Заявку не знайдено")
     request = resolve_request(db, request_id, user.id, data.status)
     db.commit()
     return {"id": request.id, "status": request.effective_status}
@@ -565,32 +672,35 @@ def my_requests(user: User = Depends(current_user), db: Session = Depends(get_db
     stmt = select(JoinRequest).options(
         joinedload(JoinRequest.activity).joinedload(Activity.host),
         joinedload(JoinRequest.activity).joinedload(Activity.category),
-    ).where(JoinRequest.user_id == user.id).order_by(JoinRequest.created_at.desc(), JoinRequest.id.desc())
+    ).join(Activity, Activity.id == JoinRequest.activity_id).where(
+        JoinRequest.user_id == user.id, visible_activity(user.id),
+    ).order_by(JoinRequest.created_at.desc(), JoinRequest.id.desc())
 
     def serialize(rows):
         cards = activity_items([row.activity for row in rows], db, user.id)
         return [{"id": row.id, "status": row.effective_status, "message": row.message,
                  "created_at": utc_isoformat(row.created_at), "activity": card}
-                for row, card in zip(rows, cards)]
+                for row, card in zip(rows, cards) if card is not None]
 
     return page.respond(db.scalars(page.apply(stmt)).all(), serialize)
 
 
-def can_chat(activity_id:int,user:User,db:Session)->bool:
-    activity=db.get(Activity,activity_id)
-    if not activity: return False
-    if activity.host_id==user.id: return True
-    return db.scalar(select(JoinRequest.id).where(JoinRequest.activity_id==activity_id,JoinRequest.user_id==user.id,active_participation())) is not None
+def can_chat(activity_id: int, user: User, db: Session) -> bool:
+    return db.scalar(select(Activity.id).where(Activity.id == activity_id, group_chat_allowed(user.id))) is not None
+
 
 @app.get("/api/chats")
-def list_chats(user: User = Depends(current_user), db: Session = Depends(get_db),
+def list_chats(include_restricted: bool = False, user: User = Depends(current_user),
+               db: Session = Depends(get_db),
                page: ListPage = Depends(list_page)):
-    accepted_ids = select(JoinRequest.activity_id).where(JoinRequest.user_id == user.id, active_participation())
     stmt = select(Activity).join(Activity.conversation).options(
         joinedload(Activity.host), joinedload(Activity.category), joinedload(Activity.conversation)
-    ).where(or_(Activity.host_id == user.id, Activity.id.in_(accepted_ids))).order_by(
+    ).where(group_chat_allowed(user.id)).order_by(
         Activity.starts_at.desc(), Activity.id.desc()
     )
+
+    if not include_restricted:
+        stmt = stmt.where(visible_activity(user.id))
 
     def serialize(rows):
         if not rows:
@@ -599,12 +709,14 @@ def list_chats(user: User = Depends(current_user), db: Session = Depends(get_db)
         conversation_ids = [row.conversation.id for row in rows]
         ranked = select(Message.id, func.row_number().over(
             partition_by=Message.conversation_id, order_by=(Message.created_at.desc(), Message.id.desc())
-        ).label("position")).where(Message.conversation_id.in_(conversation_ids)).subquery()
+        ).label("position")).where(Message.conversation_id.in_(conversation_ids), without_block(user.id, Message.sender_id)).subquery()
         latest = {message.conversation_id: message for message in db.scalars(
             select(Message).join(ranked, ranked.c.id == Message.id).where(ranked.c.position == 1)
         )}
         result = []
         for row, card in zip(rows, cards):
+            if card is None and not include_restricted:
+                continue
             conversation_id = row.conversation.id
             last = latest.get(conversation_id)
             result.append({"conversation_id": conversation_id, "activity": card, "last_message": (
@@ -620,7 +732,10 @@ def list_chats(user: User = Depends(current_user), db: Session = Depends(get_db)
 def get_messages(conversation_id:int,user:User=Depends(current_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=200)):
     conversation=db.get(Conversation,conversation_id)
     if not conversation or not can_chat(conversation.activity_id,user,db): raise HTTPException(404,"Чат не знайдено")
-    rows=db.scalars(select(Message).options(joinedload(Message.sender)).where(Message.conversation_id==conversation_id).order_by(Message.created_at.desc(),Message.id.desc()).limit(limit)).all()
+    membership = select(Activity.id).where(Activity.id == conversation.activity_id, group_chat_allowed(user.id)).exists()
+    rows = db.scalars(select(Message).options(joinedload(Message.sender)).where(
+        Message.conversation_id == conversation_id, membership, without_block(user.id, Message.sender_id)
+    ).order_by(Message.created_at.desc(), Message.id.desc()).limit(limit)).all()
     rows=list(reversed(rows))
     return [{"id":m.id,"body":m.body,"created_at":utc_isoformat(m.created_at),"sender":{"id":m.sender.id,"name":m.sender.name}} for m in rows]
 
@@ -630,6 +745,7 @@ def send_message(conversation_id:int,data:MessageIn,user:User=Depends(current_us
     if not conversation or not can_chat(conversation.activity_id,user,db): raise HTTPException(404,"Чат не знайдено")
     security.enforce(db, "message_minute", str(user.id))
     security.enforce(db, "message_day", str(user.id))
+    _lock_users(db, user.id)
     activity = lock_activity(db, conversation.activity_id)
     if activity.status != "open" or not can_chat(activity.id, user, db):
         raise HTTPException(404, "Чат не знайдено")
@@ -658,8 +774,8 @@ def admin_users(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=
 
 @app.get("/api/admin/activities")
 def admin_activities(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=250),offset:int=Query(default=0,ge=0)):
-    rows=db.scalars(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).order_by(Activity.created_at.desc(), Activity.id.desc()).offset(offset).limit(limit)).unique().all()
-    return activity_items(rows, db)
+    rows=db.scalars(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(visible_activity(None)).order_by(Activity.created_at.desc(), Activity.id.desc()).offset(offset).limit(limit)).unique().all()
+    return [card for card in activity_items(rows, db) if card is not None]
 
 @app.get("/api/admin/actions")
 def admin_actions(
@@ -683,7 +799,10 @@ class AdminCancelIn(BaseModel):
 def admin_delete_activity(
     activity_id: int, data: AdminCancelIn, admin: User = Depends(admin_user), db: Session = Depends(get_db),
 ):
+    _lock_users(db, admin.id)
     activity = lock_activity(db, activity_id)
+    if activity.visibility != "public":
+        raise HTTPException(404, "Активність не знайдено")
     finish_activity(db, activity, "cancelled")
     db.execute(moderation_actions.insert().values(
         actor_id=admin.id, target_activity_id=activity.id, action="cancel_activity",
@@ -704,5 +823,5 @@ def activity_page(activity_id: int = PathParam(gt=0)):
 
 @app.get("/{page}",include_in_schema=False)
 def frontend_page(page:str):
-    if page not in {"explore","how","profile","my-activities","chats","welcome","admin"}: raise HTTPException(404,"Сторінку не знайдено")
+    if page not in {"explore","how","profile","my-activities","chats","welcome","admin","people","friends"}: raise HTTPException(404,"Сторінку не знайдено")
     return index()

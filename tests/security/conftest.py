@@ -13,13 +13,12 @@ from datetime import datetime, timedelta, timezone  # noqa: E402
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 import app.main as main  # noqa: E402
 from app import security  # noqa: E402
-from app.database import Base, get_db  # noqa: E402
+from app.database import Base, create_database_engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Category, Interest  # noqa: E402
 from tests.browser import ORIGIN, browser_like, session_token  # noqa: E402,F401
@@ -33,7 +32,7 @@ def utc_now():
 
 @pytest.fixture
 def client():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    engine = create_database_engine("sqlite://", poolclass=StaticPool)
     session_factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
     Base.metadata.create_all(engine)
 

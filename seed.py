@@ -3,11 +3,11 @@ from argparse import ArgumentParser
 from datetime import timedelta
 from sqlalchemy import select
 from app.database import engine, prepare_sqlite, SessionLocal, utc_now
-from app.models import Activity, Category, Conversation, Interest, User, districts
+from app.models import Activity, Category, Conversation, Interest, User, districts, goals
 from app.main import hash_password
 
 parser = ArgumentParser()
-parser.add_argument("--catalog-only", action="store_true", help="Add categories and interests without demo accounts.")
+parser.add_argument("--catalog-only", action="store_true", help="Add catalog data without demo accounts.")
 args = parser.parse_args()
 if engine.dialect.name == "sqlite":
     prepare_sqlite()
@@ -21,6 +21,10 @@ try:
         if not db.scalar(select(Category).where(Category.name==name)): db.add(Category(name=name))
     for name in interests:
         if not db.scalar(select(Interest).where(Interest.name==name)): db.add(Interest(name=name))
+    existing_goals = set(db.scalars(select(goals.c.name)))
+    for name in ("Знайти друзів", "Знайти компанію для активностей", "Познайомитися з людьми зі спільними інтересами"):
+        if name not in existing_goals:
+            db.execute(goals.insert().values(name=name))
     existing_districts = set(db.scalars(select(districts.c.name)))
     for name in ("Галицький", "Залізничний", "Личаківський", "Сихівський", "Франківський", "Шевченківський"):
         if name not in existing_districts:

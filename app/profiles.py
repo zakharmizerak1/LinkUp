@@ -6,6 +6,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic_core import PydanticCustomError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -39,13 +40,16 @@ class ProfilePreferences(BaseModel):
 
     @model_validator(mode="after")
     def check_ranges(self):
-        for lower, upper in ((self.age_min, self.age_max), (self.group_min, self.group_max)):
+        for field, lower, upper in (("age_max", self.age_min, self.age_max),
+                                    ("group_max", self.group_min, self.group_max)):
             if lower is not None and upper is not None and lower > upper:
-                raise ValueError("Нижня межа перевищує верхню")
+                raise PydanticCustomError("profile_field", "Нижня межа перевищує верхню", {"field": field})
         if (self.time_from is None) != (self.time_to is None):
-            raise ValueError("Обидві межі часу задаються разом")
-        if any(value is not None and value.tzinfo is not None for value in (self.time_from, self.time_to)):
-            raise ValueError("Потрібен місцевий час Львова без зміщення")
+            field = "time_from" if self.time_from is None else "time_to"
+            raise PydanticCustomError("profile_field", "Обидві межі часу задаються разом", {"field": field})
+        for field, value in (("time_from", self.time_from), ("time_to", self.time_to)):
+            if value is not None and value.tzinfo is not None:
+                raise PydanticCustomError("profile_field", "Потрібен місцевий час Львова без зміщення", {"field": field})
         return self
 
 
@@ -80,9 +84,10 @@ class ProfileUpdate(BaseModel):
 
     @model_validator(mode="after")
     def check_unique_choices(self):
-        for ids in (self.interest_ids, self.goal_ids, self.preferred_category_ids):
+        for field in ("interest_ids", "goal_ids", "preferred_category_ids"):
+            ids = getattr(self, field)
             if len(set(ids)) != len(ids):
-                raise ValueError("Значення довідника повторюються")
+                raise PydanticCustomError("profile_field", "Значення довідника повторюються", {"field": field})
         return self
 
 
@@ -91,7 +96,9 @@ class ProfileNotFound(LookupError):
 
 
 class ProfileValidationError(ValueError):
-    pass
+    def __init__(self, message: str, field: str):
+        super().__init__(message)
+        self.field = field
 
 
 def _replace_choices(db, user_id, link, column, lookup, ids, *, archived=None):
@@ -103,7 +110,8 @@ def _replace_choices(db, user_id, link, column, lookup, ids, *, archived=None):
         if archived is not None:
             valid = valid.where(archived.is_(False))
         if set(db.scalars(valid.with_for_update(read=True))) != added:
-            raise ProfileValidationError(f"Недоступне значення довідника {lookup.name}")
+            raise ProfileValidationError(f"Недоступне значення довідника {lookup.name}",
+                                         "preferred_category_ids" if link is user_preferred_categories else column.name + "s")
         db.execute(link.insert(), [{"user_id": user_id, column.name: value} for value in sorted(added)])
     if removed:
         db.execute(link.delete().where(link.c.user_id == user_id, column.in_(removed)))
@@ -120,7 +128,7 @@ def _save_row(db, table, user_id, values):
 def save_profile(db: Session, user_id: int, data: ProfileUpdate, *, complete: bool = False) -> None:
     """Replace the profile in the caller's transaction, with a savepoint for validation failures."""
     if data.birth_date is not None and data.birth_date > lviv_today():
-        raise ProfileValidationError("Дата народження не може бути в майбутньому")
+        raise ProfileValidationError("Дата народження не може бути в майбутньому", "birth_date")
     user = User.__table__
     # The SQLite write also starts a real transaction before SAVEPOINT in sqlite3 legacy mode.
     if db.get_bind().dialect.name == "sqlite":
@@ -134,10 +142,10 @@ def save_profile(db: Session, user_id: int, data: ProfileUpdate, *, complete: bo
         ))
         completed = bool(completed or complete)
         if completed and data.birth_date is None:
-            raise ProfileValidationError("Для завершеної анкети потрібна дата народження")
+            raise ProfileValidationError("Для завершеної анкети потрібна дата народження", "birth_date")
         district_id = data.preferences.district_id
         if district_id is not None and db.scalar(select(districts.c.id).where(districts.c.id == district_id)) is None:
-            raise ProfileValidationError("Район не знайдено")
+            raise ProfileValidationError("Район не знайдено", "preferences.district_id")
         db.execute(update(user).where(user.c.id == user_id).values(name=data.name, bio=data.bio))
         _save_row(db, user_profiles, user_id, dict(
             birth_date=data.birth_date, gender=data.gender, photo_key=data.photo_key,

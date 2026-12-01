@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .models import Activity, Interest, User, user_interests, user_profiles
 from .social_schema import blocked_users, favorites, friendships
-from .social_visibility import exact_location_allowed, visible_activity, visible_profile_ids, without_block
+from .social_visibility import exact_location_allowed, group_chat_allowed, visible_activity, visible_profile_ids, without_block
 
 
 class Page(BaseModel):
@@ -72,7 +72,8 @@ def radius_activities(db: Session, viewer_id: int, criteria: RadiusSearch) -> di
 def list_favorites(db: Session, viewer_id: int, page: Page) -> dict:
     stmt = select(Activity.id, Activity.title, Activity.starts_at).join(
         favorites, favorites.c.activity_id == Activity.id,
-    ).where(favorites.c.user_id == viewer_id, visible_activity(viewer_id)).order_by(
+    ).where(favorites.c.user_id == viewer_id, visible_activity(viewer_id),
+            or_(Activity.status != "cancelled", group_chat_allowed(viewer_id))).order_by(
         favorites.c.created_at.desc(), Activity.id,
     )
     return _page(db, stmt, page)

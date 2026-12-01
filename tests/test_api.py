@@ -2,13 +2,13 @@ import pytest
 from alembic import command
 from datetime import datetime, timedelta, timezone
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from app.database import Base, get_db
+from app.database import Base, create_database_engine, get_db
 from app.main import app
 import app.main as main
-from app.models import Category, Interest
+from app.models import Category, Interest, goals
 from tests.browser import browser_like, session_token
 
 def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -16,7 +16,7 @@ def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 @pytest.fixture(params=["sqlite", "postgresql"])
 def client(request, monkeypatch):
     if request.param == "sqlite":
-        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        engine = create_database_engine("sqlite://", poolclass=StaticPool)
         Base.metadata.create_all(engine)
     else:
         engine = request.getfixturevalue("postgres_engine")
@@ -297,3 +297,110 @@ assert [client.get(path).status_code for path in ('/docs', '/redoc', '/openapi.j
     subprocess.run([sys.executable, "-c", code.replace("EXPECTED", str(expected))],
                    env=dict(os.environ, LINKUP_ENV=environment, DATABASE_URL="sqlite://"),
                    check=True)
+
+
+def test_integrated_profiles_friendship_and_direct_chat(client):
+    host = auth(register(client, "integration-host@example.test", "Host Person"))
+    friend = auth(register(client, "integration-friend@example.test", "Friend Person"))
+    outsider = auth(register(client, "integration-other@example.test", "Other Person"))
+    host_id = client.get("/api/me", headers=host).json()["id"]
+    assert client.get("/people").status_code == client.get("/friends").status_code == 200
+    friend_id = client.get("/api/me", headers=friend).json()["id"]
+    assert client.get(f"/api/users/{friend_id}").status_code == 401
+    assert client.get("/api/users").status_code == 401
+    assert client.get(f"/api/users/{friend_id}", headers=host).status_code == 404
+    with client.testing_session() as db:
+        goal_id = db.scalar(goals.insert().values(name="Find company").returning(goals.c.id))
+        db.commit()
+    assert client.get("/api/goals").json() == [{"id": goal_id, "name": "Find company"}]
+    response = client.put("/api/me/onboarding", headers=host, json={"name": "Host Person"})
+    assert response.json()["code"] == "validation_error" and "birth_date" in response.json()["fields"]
+    response = client.put("/api/me/onboarding", headers=host, json={
+        "name": "Host Person", "gender": "unknown", "birth_date": "2000-01-01",
+        "preferences": {"age_min": 50, "age_max": 20},
+    })
+    assert response.status_code == 422
+    assert set(response.json()["fields"]) == {"gender", "preferences.age_max"}
+    for headers, name in ((host, "Host Person"), (friend, "Friend Person")):
+        response = client.put("/api/me/onboarding", headers=headers, json={
+            "name": name, "birth_date": "2000-01-01", "interest_ids": [1], "goal_ids": [goal_id],
+            "gender": "other", "preferences": {"activity_format": "mixed"},
+        })
+        assert response.status_code == 200, response.text
+    owner_profile = client.get("/api/me", headers=friend).json()
+    assert owner_profile["birth_date"] == "2000-01-01" and owner_profile["goal_ids"] == [goal_id]
+    assert owner_profile["gender"] == "other" and owner_profile["preferences"]["activity_format"] == "mixed"
+    card = client.get(f"/api/users/{friend_id}", headers=host).json()
+    assert card == {"id": friend_id, "name": "Friend Person", "bio": "", "age": None, "district_id": None}
+    assert client.get("/api/users?q=Friend&interest_ids=1", headers=host).json()["items"] == [card]
+    assert client.get("/api/recommendations/users", headers=host).json()["items"][0]["match_percent"] == 100
+    assert client.post("/api/chats/direct", headers=host, json={"user_id": friend_id}).status_code == 404
+    assert client.post("/api/friendships", headers=host, json={"user_id": friend_id}).json() == {"status": "pending"}
+    assert client.patch(f"/api/friendships/{host_id}", headers=friend, json={"action": "accept"}).status_code == 200
+    chat = client.post("/api/chats/direct", headers=host, json={"user_id": friend_id}).json()["conversation_id"]
+    path = f"/api/chats/direct/{chat}/messages"
+    unauthorized = client.get(path, headers=outsider)
+    assert unauthorized.status_code == 404 and unauthorized.json()["code"] == "not_found"
+    assert client.post(path, headers=host, json={"body": "  Hello  "}).status_code == 201
+    assert client.get(path, headers=friend).json()[0]["body"] == "Hello"
+    assert client.put(f"/api/me/blocks/{host_id}", headers=friend).status_code == 204
+    assert client.get(f"/api/users/{friend_id}", headers=host).status_code == 404
+    assert client.get("/api/recommendations/users", headers=host).json()["items"] == []
+    assert client.get("/api/chats/direct", headers=host).json()["items"] == []
+    assert client.get(path, headers=host).status_code == 404
+    assert client.post(path, headers=friend, json={"body": "No delivery"}).status_code == 404
+
+
+def test_integrated_private_activity_radius_and_group_access(client):
+    host = auth(register(client, "geo-host@example.test", "Host Person"))
+    member = auth(register(client, "geo-member@example.test", "Member Person"))
+    other = auth(register(client, "geo-other@example.test", "Other Person"))
+    host_id = client.get("/api/me", headers=host).json()["id"]
+    member_id = client.get("/api/me", headers=member).json()["id"]
+    result = client.post("/api/activities", headers=host, json={
+        "title": "Private place", "city": "Lviv", "category_id": 1,
+        "starts_at": (utc_now() + timedelta(days=3)).isoformat(), "max_participants": 4,
+        "visibility": "private", "latitude": 49.84, "longitude": 24.03,
+        "location": "Exact address",
+    })
+    assert result.status_code == 201, result.text
+    path = f"/api/activities/{result.json()['id']}"
+    radius = "/api/activities?sort=distance&lat=49.84&lon=24.03&radius_km=1&limit=1"
+    assert client.get(radius).status_code == 401
+    assert client.get("/api/activities?sort=distance", headers=host).status_code == 422
+    assert client.get(path).status_code == 404
+    assert client.get(path, headers=other).status_code == 404
+    assert client.get("/api/activities?paginate=true", headers=other).json() == {"items": [], "next_offset": None}
+    assert client.get(radius, headers=other).json() == {"items": [], "next_offset": None}
+    assert client.post(path + "/requests", headers=other, json={}).status_code == 404
+    invitation = path + f"/invitations/{member_id}"
+    invite_list = path + "/invitations"
+    assert client.get(invite_list, headers=other).status_code == 404
+    assert client.put(invitation, headers=host).status_code == 204
+    assert client.get(invite_list, headers=member).status_code == 404
+    assert client.get(invite_list, headers=host).json()["items"][0]["user_id"] == member_id
+    assert client.get(path, headers=member).json()["location"] is None
+    assert client.get(radius, headers=member).json() == {"items": [], "next_offset": None}
+    assert client.put(f"/api/me/favorites/{result.json()['id']}", headers=member).status_code == 204
+    assert client.delete(invitation, headers=host).status_code == 204
+    assert client.get(invite_list, headers=host).json()["items"] == []
+    assert client.get("/api/me/favorites", headers=member).json()["items"] == []
+    assert client.get(path, headers=member).status_code == 404
+    client.put(invitation, headers=host)
+    request_id = client.post(path + "/requests", headers=member, json={}).json()["id"]
+    assert client.patch(f"/api/requests/{request_id}", headers=host, json={"status": "accepted"}).status_code == 200
+    assert client.get(radius, headers=member).json()["items"][0]["distance_km"] == pytest.approx(0)
+    chat_id = client.get("/api/chats", headers=host).json()[0]["conversation_id"]
+    chat = f"/api/chats/{chat_id}/messages"
+    assert client.get(chat, headers=other).status_code == 404
+    assert client.post(chat, headers=host, json={"body": "Group message"}).status_code == 201
+    assert client.get(chat, headers=member).json()[0]["body"] == "Group message"
+    assert client.put(f"/api/me/blocks/{host_id}", headers=member).status_code == 204
+    assert client.get(path, headers=member).status_code == 404
+    assert client.get(radius, headers=member).json()["items"] == []
+    assert client.get("/api/chats", headers=member).json() == []
+    restricted = client.get("/api/chats?include_restricted=true", headers=member).json()
+    assert restricted == [{"conversation_id": chat_id, "activity": None, "last_message": None}]
+    assert client.get(chat, headers=member).json() == []
+    assert client.post(chat, headers=member, json={"body": "Message to group"}).status_code == 201
+    assert client.get(chat, headers=host).json()[0]["body"] == "Group message"
