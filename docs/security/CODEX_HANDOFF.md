@@ -133,3 +133,21 @@ SQLite: `PRAGMA foreign_keys=ON` на кожному з’єднанні. Postgr
 - **Frontend.** Підключено `paginate`/`limit`/`offset` і «Показати ще» (каталог, «Мої плани», журнал модерації), діалог причини для `DELETE /api/admin/activities/{id}`, прямі адреси `/activities/{id}`.
 
 Для Codex: пакет із [NEXT_DATABASE_PACKAGE](../NEXT_DATABASE_PACKAGE.md) нові Activity-поля мають проходити через `_serialize_activity`, а приватні — додаватися лише за `privileged`. Регресійні тести: `tests/security/test_privacy.py`.
+
+## Frontend соціального пакета: залежності від backend (01.12.2026)
+
+Гілка `feature/frontend-social` від `a4ecbfe`. Frontend викликає лише задокументовані маршрути; поки їх немає, показує стан «ще підключається» (див. `FRONTEND_ARCHITECTURE.md`, «Соціальний функціонал»).
+
+| Маршрут | Що очікує frontend | Стан |
+| --- | --- | --- |
+| `GET /api/goals` | `[{id, name}]`, як інші довідники | заплановано |
+| `GET /api/me` | Адитивно поля `read_profile`: `birth_date`, `gender`, `photo_key`, `onboarding_completed`, `visibility`, `preferences`, `interest_ids`, `goal_ids`, `preferred_category_ids` | заплановано; ознака — наявність `visibility` і `preferences` |
+| `PUT /api/me/onboarding` | Тіло `ProfileUpdate`; 422 з `fields` за назвами полів (`birth_date`, `age_max`, `preferences.*`) | заплановано |
+| `GET /api/users` | Параметри `PeopleSearch`, списки повтором ключа; `Page<{id,name,bio,age,district_id}>` | заплановано |
+| `GET /api/users/{id}` | Зараз `{id,name,city,bio,interests}`; frontend приймає й нову проєкцію; 404 для прихованого чи заблокованого | чинний |
+| `GET /api/recommendations/users` | `Page<{id,name,common_interests,match_percent}>`; `common_interests` — число або масив назв | заплановано |
+| `/api/friendships`, `/api/me/blocks`, `/api/me/favorites`, `/api/activities/{id}/invitations/{user_id}` | За таблицею в `API_CONTRACTS.md`; 409 з українським `detail` для конфлікту переходу | заплановано |
+| `GET /api/activities?sort=distance&lat&lon&radius_km` | `distance_km` у кожному елементі; без нього frontend вважає параметри проігнорованими | заплановано |
+| `ActivityIn.visibility`, `Activity.visibility` | `public`/`private`; frontend надсилає поле лише коли бачить його у відповідях | заплановано |
+
+Потрібні рішення Codex: домен кодів `gender` (frontend пропонує `female`, `male`, `other`) і `activity_format` (`offline`, `online`, `mixed`); список запрошених для організатора (`GET`), щоб кнопки «Запросити» показували збережений стан; адаптер має повертати 404 `detail` українською для недоступної цілі, щоб її не сплутати з непідключеним маршрутом. `app/main.py::frontend_page` доповнено сторінками `people` і `friends` — це єдина зміна серверного файла в гілці.
