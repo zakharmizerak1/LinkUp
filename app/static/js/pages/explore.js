@@ -6,7 +6,7 @@ import { getState } from '../core/store.js';
 import { activities as activitiesApi } from '../api/endpoints.js';
 import { isAborted } from '../api/client.js';
 import { activityCard, sortAvailableFirst, activityHref } from '../components/activity-card.js';
-import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
+import { loading, doneLoading, emptyState, errorState, unavailableState } from '../components/states.js';
 import { createPlanButton } from '../components/activity-form.js';
 import { count, kyivDayBoundsUtc } from '../core/format.js';
 import { getCategoryPrefs } from '../core/session.js';
@@ -15,6 +15,87 @@ import { positiveInt } from '../core/url.js';
 import { renderActivity } from './activity.js';
 import { loadMore } from '../components/load-more.js';
 import { pageParams, readPage } from '../api/pagination.js';
+import { nearbyParams, supportsDistance, formatDistance, LVIV_CENTER, RADIUS_STEPS } from '../core/social-model.js';
+import { formatDate, formatTime } from '../core/format.js';
+
+/**
+ * «Поруч зі мною»: радіусний пошук (GET /api/activities?sort=distance&lat&lon&radius_km — заплановано).
+ * Геолокація запитується лише після натискання кнопки. Центр округлюється до ~100 м і не пишеться в URL,
+ * тож не осідає в історії браузера. Якщо сервер ще ігнорує параметри (немає `distance_km`), чесно про це кажемо.
+ */
+function nearbyPanel({ results, status, onExit }) {
+  let center = null;
+  const centerText = h('p', { class: 'muted small', role: 'status' }, 'Центр пошуку не обрано.');
+  const setCenter = (lat, lon, label) => { center = { lat, lon }; centerText.textContent = `Центр: ${label}.`; };
+  const locate = h('button', { type: 'button', class: 'btn btn-secondary btn-sm' }, icon('locate-fixed', 'icon icon-sm'), 'Моє розташування');
+  const cityCenter = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, icon('map-pin', 'icon icon-sm'), 'Центр Львова');
+  const lat = h('input', { class: 'input', type: 'number', id: 'near-lat', name: 'lat', step: '0.001', min: '-90', max: '90', inputmode: 'decimal' });
+  const lon = h('input', { class: 'input', type: 'number', id: 'near-lon', name: 'lon', step: '0.001', min: '-180', max: '180', inputmode: 'decimal' });
+  const radius = h('select', { class: 'select', id: 'near-radius', name: 'radius_km' }, RADIUS_STEPS.map((km) => h('option', { value: km, selected: km === 3 }, `${km} км`)));
+  const manual = h('details', { class: 'filters-more' }, h('summary', {}, 'Ввести координати вручну'),
+    h('div', { class: 'field-row' },
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'near-lat' }, 'Широта'), lat),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'near-lon' }, 'Довгота'), lon)));
+  const go = h('button', { type: 'submit', class: 'btn btn-primary' }, icon('search', 'icon icon-sm'), 'Показати поруч');
+  const form = h('form', { class: 'stack', novalidate: true },
+    h('p', { class: 'muted small' }, 'Покажемо плани з точним місцем, яке тобі доступне, від найближчих. Координати округлюємо приблизно до 100 м і не зберігаємо в адресі сторінки.'),
+    h('div', { class: 'action-row' }, locate, cityCenter), centerText, manual,
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'near-radius' }, 'Радіус'), radius), go);
+  const panel = h('details', { class: 'filters-more nearby' }, h('summary', {}, icon('map-pin', 'icon icon-sm'), 'Поруч зі мною'), form);
+
+  cityCenter.addEventListener('click', () => setCenter(LVIV_CENTER.lat, LVIV_CENTER.lon, 'центр Львова'));
+  locate.addEventListener('click', () => {
+    if (!('geolocation' in navigator)) { centerText.textContent = 'Браузер не визначає розташування. Обери центр Львова або введи координати.'; return; }
+    locate.disabled = true;
+    centerText.textContent = 'Визначаємо розташування…';
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { locate.disabled = false; setCenter(pos.coords.latitude, pos.coords.longitude, 'твоє розташування (приблизно)'); },
+      (err) => {
+        locate.disabled = false;
+        centerText.textContent = err.code === 1
+          ? 'Доступ до розташування заборонено. Обери центр Львова або введи координати.'
+          : 'Не вдалося визначити розташування. Спробуй ще раз або введи координати.';
+      },
+      { enableHighAccuracy: false, maximumAge: 600000, timeout: 10000 });
+  });
+
+  const row = (a) => h('li', { class: 'card nearby-item' },
+    h('div', { class: 'stack-xs' }, h('h2', { class: 'h4' }, h('a', { href: activityHref(a.id) }, a.title)),
+      h('p', { class: 'muted small' }, `${formatDate(a.starts_at)}, ${formatTime(a.starts_at)}`)),
+    h('span', { class: 'badge badge-primary' }, formatDistance(a.distance_km)));
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (lat.value !== '' || lon.value !== '') setCenter(Number(lat.value), Number(lon.value), 'введені координати');
+    const km = radius.value;
+    if (!center || !nearbyParams({ ...center, radius_km: km })) { centerText.textContent = 'Обери центр: своє розташування, центр Львова або коректні координати.'; return; }
+    const fetchPage = (offset) => activitiesApi.list(nearbyParams({ ...center, radius_km: km }, offset), 'explore');
+    const back = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: onExit } }, 'Повернутися до каталогу');
+    loading(results, 'Шукаємо поруч', 3);
+    status.textContent = 'Шукаємо поруч…';
+    try {
+      const first = readPage(await fetchPage(0));
+      doneLoading(results);
+      if (first.items.length && !supportsDistance(first.items)) {
+        status.textContent = '';
+        mount(results, h('div', { class: 'stack' }, unavailableState({ title: 'Пошук за відстанню скоро запрацює', text: 'Сервер ще не рахує відстань до планів. Поки що користуйся фільтрами каталогу.' }), back));
+        return;
+      }
+      const list = h('ul', { class: 'nearby-list', role: 'list' }, first.items.map(row));
+      const more = loadMore({ fetchPage, append: (items) => list.append(...items.map(row)) });
+      more.setNext(first.next);
+      status.textContent = first.items.length ? `Плани в радіусі ${km} км` : '';
+      mount(results, first.items.length ? h('div', { class: 'stack' }, back, list, more.node)
+        : h('div', { class: 'stack' }, emptyState({ iconName: 'map-pin', title: `У радіусі ${km} км планів немає`, text: 'Збільш радіус або подивись увесь каталог.' }), back));
+    } catch (error) {
+      if (isAborted(error)) return;
+      doneLoading(results);
+      status.textContent = '';
+      mount(results, h('div', { class: 'stack' }, error?.kind === 'unavailable' ? unavailableState({ title: 'Пошук за відстанню скоро запрацює' }) : errorState(error), back));
+    }
+  });
+  return panel;
+}
 
 const QUERY_MAX = 100;
 
@@ -88,6 +169,7 @@ function renderList(container, query) {
         h('p', {}, 'Обирай за настроєм, датою чи категорією. Повні плани стоять наприкінці списку.')),
       getState().me ? createPlanButton((a) => navigate(activityHref(a.id)), { className: 'btn btn-primary page-create' }) : null),
     form,
+    nearbyPanel({ results, status, onExit: () => load(readForm()) }),
     h('div', { class: 'results-bar' }, status, reset),
     results));
 

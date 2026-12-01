@@ -406,3 +406,34 @@ tr:last-child td { border-bottom: 0; }
 .load-more { display: flex; justify-content: center; padding-block: var(--space-4); }
 .load-more[hidden] { display: none; }
 .cell-wrap { white-space: normal; overflow-wrap: anywhere; min-inline-size: 12rem; }
+
+/* ---- Соціальний функціонал: анкета, профіль, люди, друзі, обране, поруч (функціональний етап, до редизайну) ---- */
+.stack-xs { display: grid; gap: var(--space-1); min-inline-size: 0; }
+.h4 { font-size: 1rem; line-height: 1.35; margin: 0; }
+.check-row { display: flex; align-items: flex-start; gap: var(--space-3); min-block-size: var(--target-min); padding-block: var(--space-2); cursor: pointer; }
+.check-row input { inline-size: 1.25rem; block-size: 1.25rem; margin-block-start: 0.15rem; accent-color: var(--color-primary); flex: none; }
+.check-row > span { display: grid; gap: 0.125rem; }
+.check-title { font-weight: 600; }
+.privacy-list .check-row + .check-row { border-block-start: 1px solid var(--color-line); }
+.unavailable-state .icon-lg { color: var(--color-text-muted); }
+.filter-actions, .relation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.person-grid { display: grid; gap: var(--space-4); padding: 0; margin: 0; list-style: none; }
+@media (min-width: 640px) { .person-grid { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); } }
+.person-card { gap: var(--space-3); padding: var(--space-4); }
+.person-card-head { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
+.person-card-head a { overflow-wrap: anywhere; }
+.person-bio { margin: 0; color: var(--color-text-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.match { display: grid; gap: var(--space-1); }
+.match-label { font-size: var(--text-small); font-weight: 600; }
+.match-track { display: block; block-size: 0.5rem; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
+.match-fill { display: block; block-size: 100%; inline-size: 0; background: var(--color-primary); border-radius: inherit; }
+.person-list, .nearby-list { display: grid; gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
+.person-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.card.person-row { flex-direction: row; }
+.person-row-main { flex: 1 1 10rem; min-inline-size: 0; overflow-wrap: anywhere; }
+.tag-list { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
+.nearby-item { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.nearby-item a { overflow-wrap: anywhere; }
+.nearby { margin-block-start: var(--space-3); }
+.btn.is-saved { color: var(--color-danger); }
+.btn.is-saved .icon { fill: currentColor; }

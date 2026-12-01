@@ -1,13 +1,13 @@
-// «Мої плани»: вкладки «Організовую» та «Мої заявки» (доступний патерн tablist).
+// «Мої плани»: вкладки «Організовую», «Мої заявки» та «Обране» (доступний патерн tablist).
 import { h, icon, mount } from '../core/dom.js';
 import { getState } from '../core/store.js';
-import { my, activities as activitiesApi } from '../api/endpoints.js';
+import { my, activities as activitiesApi, favorites as favoritesApi } from '../api/endpoints.js';
 import { isAborted } from '../api/client.js';
 import { activityCard, activityHref } from '../components/activity-card.js';
 import { openActivityForm, createPlanButton } from '../components/activity-form.js';
 import { confirmDialog } from '../components/dialog.js';
 import { toast, toastError } from '../components/toast.js';
-import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
+import { loading, doneLoading, emptyState, errorState, unavailableState } from '../components/states.js';
 import { count, requestStatus, formatDate, formatTime, parseApiDate } from '../core/format.js';
 import { navigate } from '../core/router.js';
 import { signInGate } from './gate.js';
@@ -23,6 +23,7 @@ export const myActivitiesPage = {
     const tabs = [
       { id: 'hosting', label: 'Організовую' },
       { id: 'requests', label: 'Мої заявки' },
+      { id: 'favorites', label: 'Обране' },
     ];
     const panel = h('div', { class: 'tab-panel', role: 'tabpanel', tabindex: '0' });
     const tabButtons = tabs.map((t, i) => h('button', { type: 'button', class: 'tab', role: 'tab', id: `tab-${t.id}`, 'aria-controls': 'my-panel', 'aria-selected': i === 0 ? 'true' : 'false', tabindex: i === 0 ? '0' : '-1' }, t.label));
@@ -94,13 +95,45 @@ export const myActivitiesPage = {
       mount(panel, h('div', { class: 'stack' }, ul, more.node));
     };
     let active = 'hosting';
-    const show = () => (active === 'hosting' ? showHosting() : showRequests());
+    // Обране — запланований GET /api/me/favorites (Page<{id,title,starts_at}>), вантажиться при відкритті вкладки.
+    const showFavorites = async () => {
+      loading(panel, 'Завантажуємо обране', 2);
+      const fetchPage = (offset) => favoritesApi.list(pageParams(null, offset));
+      const item = (f) => {
+        const remove = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, icon('x', 'icon icon-sm'), 'Прибрати', h('span', { class: 'visually-hidden' }, `: ${f.title}`));
+        const li = h('li', { class: 'card request-card' },
+          h('div', { class: 'stack' }, h('h2', { class: 'h3' }, h('a', { href: activityHref(f.id) }, f.title)),
+            h('p', { class: 'muted small' }, `${formatDate(f.starts_at)}, ${formatTime(f.starts_at)}`)), remove);
+        remove.addEventListener('click', async () => {
+          remove.disabled = true;
+          try { await favoritesApi.remove(f.id); li.remove(); toast('Прибрано з обраного'); } catch (error) { remove.disabled = false; toastError(error.message); }
+        });
+        return li;
+      };
+      try {
+        const first = readPage(await fetchPage(0));
+        if (active !== 'favorites') return;
+        doneLoading(panel);
+        const ul = h('ul', { class: 'request-cards', role: 'list' }, first.items.map(item));
+        const more = loadMore({ fetchPage, append: (items) => ul.append(...items.map(item)) });
+        more.setNext(first.next);
+        mount(panel, first.items.length ? h('div', { class: 'stack' }, ul, more.node)
+          : emptyState({ iconName: 'heart', title: 'В обраному порожньо', text: 'Тисни «В обране» на сторінці плану, щоб не загубити цікаве.', action: h('a', { class: 'btn btn-primary', href: '/explore' }, 'До планів'), headingLevel: 'h2' }));
+      } catch (error) {
+        if (isAborted(error) || active !== 'favorites') return;
+        doneLoading(panel);
+        mount(panel, error?.kind === 'unavailable'
+          ? unavailableState({ title: 'Обране скоро запрацює', text: 'Збереження планів в обране ще підключається на сервері.' })
+          : errorState(error, showFavorites));
+      }
+    };
+    const show = () => (active === 'hosting' ? showHosting() : active === 'requests' ? showRequests() : showFavorites());
     const select = (index, focus = true) => {
       tabButtons.forEach((b, i) => { b.setAttribute('aria-selected', String(i === index)); b.tabIndex = i === index ? 0 : -1; });
       panel.setAttribute('aria-labelledby', tabButtons[index].id);
       active = tabs[index].id;
       if (focus) tabButtons[index].focus();
-      if (data) show();
+      if (data || active === 'favorites') show();
     };
     tabButtons.forEach((b, i) => b.addEventListener('click', () => select(i, false)));
     tablist.addEventListener('keydown', (e) => {

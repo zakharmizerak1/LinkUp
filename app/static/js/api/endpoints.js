@@ -18,15 +18,53 @@ export const me = {
   get: () => api('/me'),
   update: (data) => api('/me', json('PUT', data)),
   changePassword: (data) => api('/me/password', json('POST', data)),
+  /** Заплановано: повний профіль (`ProfileUpdate`, app/profiles.py). До підключення — ApiError kind 'unavailable'. */
+  saveProfile: (data) => api('/me/onboarding', json('PUT', data)),
 };
 
 export const lookups = {
   categories: () => api('/categories'),
   interests: () => api('/interests'),
+  districts: () => api('/districts'),
+  /** Заплановано (NEXT_DATABASE_PACKAGE, пакет 1): довідник цілей. */
+  goals: () => api('/goals'),
 };
 
 export const users = {
-  get: (id) => api(`/users/${encodeURIComponent(id)}`),
+  get: (id) => api(`/users/${encodeURIComponent(id)}`, { key: `user-${id}` }),
+  /** Заплановано: GET /api/users з фільтрами й Page<{id,name,bio,age,district_id}>. */
+  search: (params) => api(`/users?${params}`, { key: 'people-search' }),
+  /** Заплановано: Page<{id,name,common_interests,match_percent}>. */
+  recommended: (params) => api(`/recommendations/users${params?.toString() ? `?${params}` : ''}`),
+};
+
+// Соціальний пакет (docs/SOCIAL_PACKAGE.md, API_CONTRACTS «Соціальний пакет і геопошук» у feature/profiles-onboarding).
+// Усі маршрути нижче заплановані; клієнт показує стан «ще підключається», доки сервер відповідає типовим 404.
+const uid = (id) => encodeURIComponent(id);
+
+export const friendships = {
+  list: (params) => api(`/friendships${params?.toString() ? `?${params}` : ''}`),
+  request: (userId) => api('/friendships', json('POST', { user_id: userId })),
+  /** action: accept | reject | withdraw */
+  change: (userId, action) => api(`/friendships/${uid(userId)}`, json('PATCH', { action })),
+  remove: (userId) => api(`/friendships/${uid(userId)}`, { method: 'DELETE' }),
+};
+
+export const blocks = {
+  list: (params) => api(`/me/blocks${params?.toString() ? `?${params}` : ''}`),
+  add: (userId) => api(`/me/blocks/${uid(userId)}`, { method: 'PUT' }),
+  remove: (userId) => api(`/me/blocks/${uid(userId)}`, { method: 'DELETE' }),
+};
+
+export const favorites = {
+  list: (params) => api(`/me/favorites${params?.toString() ? `?${params}` : ''}`),
+  add: (activityId) => api(`/me/favorites/${uid(activityId)}`, { method: 'PUT' }),
+  remove: (activityId) => api(`/me/favorites/${uid(activityId)}`, { method: 'DELETE' }),
+};
+
+export const invitations = {
+  add: (activityId, userId) => api(`/activities/${uid(activityId)}/invitations/${uid(userId)}`, { method: 'PUT' }),
+  remove: (activityId, userId) => api(`/activities/${uid(activityId)}/invitations/${uid(userId)}`, { method: 'DELETE' }),
 };
 
 export const activities = {

@@ -1,14 +1,16 @@
-// Деталі плану (/explore?activity=ID).
+// Деталі плану (/activities/ID). Обране й запрошення друзів — заплановані маршрути соціального пакета.
 // Приватність (H-01, SEC-004, затверджено): склад учасників, точне місце й координати сервер віддає лише
 // організатору й підтвердженим учасникам (`details_visible`). Інші бачать кількість, місто й район.
 // Учасник може відкликати заявку або вийти з плану; після виходу сервер одразу ховає приватні поля.
 import { h, icon, mount } from '../core/dom.js';
 import { getState } from '../core/store.js';
-import { activities as activitiesApi, requests as requestsApi } from '../api/endpoints.js';
+import { activities as activitiesApi, requests as requestsApi, favorites as favoritesApi, invitations as invitationsApi, friendships as friendshipsApi, users as usersApi } from '../api/endpoints.js';
+import { readPage } from '../api/pagination.js';
+import { splitFriendships } from '../core/social-model.js';
 import { isAborted } from '../api/client.js';
 import { loading, doneLoading, errorState, emptyState } from '../components/states.js';
-import { canSeeDetails, spotsLabel } from '../components/activity-card.js';
-import { openActivityForm } from '../components/activity-form.js';
+import { canSeeDetails, spotsLabel, activityHref } from '../components/activity-card.js';
+import { openActivityForm, noteActivityShape } from '../components/activity-form.js';
 import { confirmDialog } from '../components/dialog.js';
 import { toast, toastError } from '../components/toast.js';
 import { field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
@@ -64,9 +66,80 @@ function hostActions(activity, reload) {
           badge(requestStatus(r.status).label, toneClass(requestStatus(r.status).tone)))))) : null));
 }
 
+/**
+ * Кнопка «В обране». Початковий стан — з першої сторінки GET /api/me/favorites; без підключеного маршруту
+ * кнопка лишається, але на натискання чесно повідомляє, що функція ще підключається.
+ */
+function favoriteButton(activity) {
+  let saved = false;
+  const label = h('span', {}, 'В обране');
+  const button = h('button', { type: 'button', class: 'btn btn-ghost', 'aria-pressed': 'false' }, icon('heart'), label);
+  const sync = () => { button.setAttribute('aria-pressed', String(saved)); label.textContent = saved ? 'В обраному' : 'В обране'; button.classList.toggle('is-saved', saved); };
+  favoritesApi.list(new URLSearchParams({ limit: '50', offset: '0' }))
+    .then((data) => { saved = readPage(data).items.some((f) => f.id === activity.id); sync(); })
+    .catch(() => { /* стан невідомий — лишаємо «В обране» */ });
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      if (saved) await favoritesApi.remove(activity.id); else await favoritesApi.add(activity.id);
+      saved = !saved;
+      sync();
+      toast(saved ? 'Додано в обране' : 'Прибрано з обраного');
+    } catch (error) { toastError(error.message); } finally { button.disabled = false; }
+  });
+  return button;
+}
+
+/**
+ * Запрошення друзів у план (організатор). Список запрошених сервер поки не віддає, тому стан кнопок —
+ * лише для цієї сесії перегляду; повторне запрошення ідемпотентне (PUT).
+ */
+function invitePanel(activity) {
+  const body = h('div', { class: 'stack' });
+  const section = h('section', { class: 'stack', 'aria-labelledby': 'invite-title' },
+    h('h2', { id: 'invite-title', class: 'h3' }, 'Запросити друзів'),
+    h('p', { class: 'muted small' }, activity.visibility === 'private'
+      ? 'План приватний: його бачать лише запрошені, учасники та ти.'
+      : 'Запрошені отримають доступ до картки плану й зможуть подати заявку.'),
+    body);
+  const load = async () => {
+    loading(body, 'Завантажуємо друзів', 1);
+    try {
+      const page = readPage(await friendshipsApi.list(new URLSearchParams({ limit: '50', offset: '0' })));
+      const friends = splitFriendships(page.items).friends;
+      const people = await Promise.all(friends.map((f) => usersApi.get(f.user_id).catch(() => null)));
+      doneLoading(body);
+      const rows = friends.map((f, i) => ({ id: f.user_id, name: people[i]?.name })).filter((p) => p.name);
+      if (!rows.length) { mount(body, h('p', { class: 'muted' }, 'Друзів поки немає. ', h('a', { href: '/people' }, 'Знайти людей'))); return; }
+      mount(body, h('ul', { class: 'person-list', role: 'list' }, rows.map((p) => {
+        let invited = false;
+        const button = h('button', { type: 'button', class: 'btn btn-secondary btn-sm', 'aria-pressed': 'false' }, 'Запросити', h('span', { class: 'visually-hidden' }, `: ${p.name}`));
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          try {
+            if (invited) await invitationsApi.remove(activity.id, p.id); else await invitationsApi.add(activity.id, p.id);
+            invited = !invited;
+            button.firstChild.textContent = invited ? 'Скасувати запрошення' : 'Запросити';
+            button.setAttribute('aria-pressed', String(invited));
+            toast(invited ? `${p.name} запрошено` : 'Запрошення скасовано');
+          } catch (error) { toastError(error.message); } finally { button.disabled = false; }
+        });
+        return h('li', { class: 'person-row' }, h('span', { class: 'avatar avatar-sm', 'aria-hidden': 'true' }, initials(p.name)), h('span', { class: 'person-row-main' }, p.name), button);
+      })));
+    } catch (error) {
+      doneLoading(body);
+      mount(body, error?.kind === 'unavailable'
+        ? h('p', { class: 'muted small' }, 'Запрошення ще підключаються на сервері.')
+        : errorState(error, load, { headingLevel: 'h3' }));
+    }
+  };
+  load();
+  return section;
+}
+
 function joinPanel(activity, reload) {
   const { me } = getState();
-  const here = `/explore?activity=${activity.id}`;
+  const here = activityHref(activity.id);
   const statusInfo = activityStatus(activity.status);
   const started = (parseApiDate(activity.starts_at)?.getTime() ?? 0) <= Date.now();
   if (statusInfo && activity.status !== 'open') return h('p', { class: 'alert alert-info' }, icon('info'), h('div', {}, `План ${statusInfo.label.toLowerCase()}.`));
@@ -150,6 +223,7 @@ export function renderActivity(container, id) {
     }
     doneLoading(root);
     document.title = `${activity.title} — LinkUp`;
+    noteActivityShape(activity);
     const { me } = getState();
     const isHost = me && activity.host?.id === me.id;
     const insider = canSeeDetails(activity, me);
@@ -161,7 +235,7 @@ export function renderActivity(container, id) {
       h('a', { class: 'back-link', href: '/explore' }, icon('arrow-left', 'icon icon-sm'), 'До всіх планів'),
       h('div', { class: 'activity-layout' },
         h('article', { class: 'activity-main stack', 'aria-labelledby': 'activity-title' },
-          h('div', { class: 'badges' }, badge(activity.category?.name || 'План', 'primary'), st && activity.status !== 'open' ? badge(st.label, toneClass(st.tone)) : null, isHost ? badge('Ти організатор', 'highlight') : null),
+          h('div', { class: 'badges' }, badge(activity.category?.name || 'План', 'primary'), st && activity.status !== 'open' ? badge(st.label, toneClass(st.tone)) : null, isHost ? badge('Ти організатор', 'highlight') : null, activity.visibility === 'private' ? badge('Приватний план') : null),
           h('h1', { id: 'activity-title' }, activity.title),
           h('p', { class: 'activity-when serif' }, formatLongDate(activity.starts_at)),
           h('dl', { class: 'meta-list' },
@@ -179,7 +253,10 @@ export function renderActivity(container, id) {
               ? h('ul', { class: 'people', role: 'list' }, participants.filter((p) => p.role !== 'host').map((p) => h('li', { class: 'person' },
                 h('span', { class: 'avatar avatar-sm', 'aria-hidden': 'true' }, initials(p.name)), h('span', {}, p.name))))
               : h('p', { class: 'muted small' }, activity.participant_count > 1 ? `Ще ${count(activity.participant_count - 1, ['учасник', 'учасники', 'учасників'])}. Імена бачать лише учасники плану.` : 'Поки що приєднався лише організатор.'))),
-        h('aside', { class: 'activity-aside panel', 'aria-label': 'Дії' }, isHost ? hostActions(activity, load) : joinPanel(activity, load))));
+        h('aside', { class: 'activity-aside panel stack', 'aria-label': 'Дії' },
+          isHost ? hostActions(activity, load) : joinPanel(activity, load),
+          me ? favoriteButton(activity) : null,
+          isHost && (activity.status ?? 'open') === 'open' ? invitePanel(activity) : null)));
   };
   load();
   return undefined;

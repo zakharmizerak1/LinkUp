@@ -5,7 +5,28 @@ import { activities } from '../api/endpoints.js';
 import { openDialog } from './dialog.js';
 import { field, validate, showServerError, formError, submitButton, withBusy, clearErrors } from './form.js';
 import { kyivLocalToUtcIso, toKyivInputValue, kyivParts } from '../core/format.js';
-import { toast } from './toast.js';
+import { toast, toastError } from './toast.js';
+
+// Приватні плани (activities.visibility, SOCIAL_PACKAGE) вмикаються, коли сервер почав віддавати поле
+// `visibility`. Інакше параметр був би мовчки проігнорований і «приватний» план став би публічним.
+let visibilitySupported = false;
+/** Викликається для кожної отриманої активності: фіксує, що сервер підтримує видимість. */
+export function noteActivityShape(activity) {
+  if (activity && typeof activity === 'object' && 'visibility' in activity) visibilitySupported = true;
+}
+export const supportsVisibility = () => visibilitySupported;
+
+function visibilityField(current) {
+  const enabled = visibilitySupported;
+  const option = (value, label, hint) => h('label', { class: 'check-row' },
+    h('input', { type: 'radio', name: 'visibility', value, checked: (current || 'public') === value, disabled: !enabled }),
+    h('span', {}, h('span', { class: 'check-title' }, label), h('span', { class: 'muted small' }, hint)));
+  return h('fieldset', { class: 'field' },
+    h('legend', { class: 'field-label' }, 'Хто бачить план'),
+    option('public', 'Усі', 'План зʼявиться в каталозі.'),
+    option('private', 'Лише запрошені', 'Бачать запрошені друзі, учасники та ти. Запросити можна на сторінці плану.'),
+    enabled ? null : h('p', { class: 'field-hint' }, 'Приватні плани зʼявляться, щойно їх підключать на сервері. Поки що всі плани публічні.'));
+}
 
 function minLocalNow() {
   const p = kyivParts(new Date(Date.now() + 15 * 60000));
@@ -41,6 +62,7 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
     title.el, category.el, description.el,
     h('div', { class: 'field-row' }, city.el, location.el),
     h('div', { class: 'field-row' }, startsAt.el, capacity.el),
+    visibilityField(activity?.visibility),
     errorBox, submit);
 
   const { close } = openDialog({
@@ -66,11 +88,14 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
       starts_at: startsIso,
       max_participants: Number(form.elements.max_participants.value),
     };
+    const wanted = form.querySelector('input[name=visibility]:checked')?.value;
+    if (visibilitySupported && wanted) payload.visibility = wanted;
     clearErrors(form);
     try {
       const saved = await withBusy(submit, () => (editing ? activities.update(activity.id, payload) : activities.create(payload)));
       close();
       toast(editing ? 'Зміни збережено' : 'План опубліковано');
+      if (payload.visibility && saved?.visibility !== payload.visibility) toastError('Сервер не застосував видимість плану. Перевір налаштування на сторінці плану.');
       onSaved?.(saved);
     } catch (error) {
       showServerError(form, error);

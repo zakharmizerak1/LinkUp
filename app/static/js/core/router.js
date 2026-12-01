@@ -1,5 +1,5 @@
 // Простий маршрутизатор на History API.
-// Сервер віддає index.html для /, /explore, /how, /profile, /my-activities, /chats, /welcome, /admin
+// Сервер віддає index.html для /, /explore, /how, /profile, /my-activities, /chats, /welcome, /admin, /people, /friends
 // і для прямих адрес планів /activities/{id}. Вхід — /welcome?auth=login.
 
 import { announce } from './dom.js';
