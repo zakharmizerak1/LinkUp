@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from app.database import Base, create_database_engine, get_db
+from app.database import create_database_engine, get_db, prepare_sqlite
 from app.main import app
 import app.main as main
 from app.models import Category, Interest, goals
@@ -17,7 +17,7 @@ def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 def client(request, monkeypatch):
     if request.param == "sqlite":
         engine = create_database_engine("sqlite://", poolclass=StaticPool)
-        Base.metadata.create_all(engine)
+        prepare_sqlite(engine)
     else:
         engine = request.getfixturevalue("postgres_engine")
         command.upgrade(request.getfixturevalue("alembic_config"), "head")
@@ -331,8 +331,10 @@ def test_integrated_profiles_friendship_and_direct_chat(client):
     assert owner_profile["birth_date"] == "2000-01-01" and owner_profile["goal_ids"] == [goal_id]
     assert owner_profile["gender"] == "other" and owner_profile["preferences"]["activity_format"] == "mixed"
     card = client.get(f"/api/users/{friend_id}", headers=host).json()
-    assert card == {"id": friend_id, "name": "Friend Person", "bio": "", "age": None, "district_id": None}
-    assert client.get("/api/users?q=Friend&interest_ids=1", headers=host).json()["items"] == [card]
+    assert card == {"id": friend_id, "name": "Friend Person", "bio": "", "age": None, "district_id": None,
+                    "review_count": 0, "average_rating": None}
+    assert client.get("/api/users?q=Friend&interest_ids=1", headers=host).json()["items"] == [
+        {k: v for k, v in card.items() if k not in {"review_count", "average_rating"}}]
     assert client.get("/api/recommendations/users", headers=host).json()["items"][0]["match_percent"] == 100
     assert client.post("/api/chats/direct", headers=host, json={"user_id": friend_id}).status_code == 404
     assert client.post("/api/friendships", headers=host, json={"user_id": friend_id}).json() == {"status": "pending"}
@@ -342,7 +344,13 @@ def test_integrated_profiles_friendship_and_direct_chat(client):
     unauthorized = client.get(path, headers=outsider)
     assert unauthorized.status_code == 404 and unauthorized.json()["code"] == "not_found"
     assert client.post(path, headers=host, json={"body": "  Hello  "}).status_code == 201
-    assert client.get(path, headers=friend).json()[0]["body"] == "Hello"
+    latest = client.get(path, headers=friend).json()[0]
+    assert latest["body"] == "Hello"
+    assert client.get("/api/me/unread", headers=friend).json()["direct_messages"] == 1
+    direct_read = f"/api/chats/direct/{chat}/read"
+    assert client.put(direct_read, headers=outsider, json={"through_id": latest["id"]}).status_code == 404
+    assert client.put(direct_read, headers=friend, json={"through_id": latest["id"]}).status_code == 204
+    assert client.get("/api/me/unread", headers=friend).json()["direct_messages"] == 0
     assert client.put(f"/api/me/blocks/{host_id}", headers=friend).status_code == 204
     assert client.get(f"/api/users/{friend_id}", headers=host).status_code == 404
     assert client.get("/api/recommendations/users", headers=host).json()["items"] == []
@@ -404,3 +412,79 @@ def test_integrated_private_activity_radius_and_group_access(client):
     assert client.get(chat, headers=member).json() == []
     assert client.post(chat, headers=member, json={"body": "Message to group"}).status_code == 201
     assert client.get(chat, headers=host).json()[0]["body"] == "Group message"
+
+
+def test_engagement_notifications_and_moderation(client):
+    from sqlalchemy import update
+    from app.models import Activity, User
+
+    host = auth(register(client, "e-host@example.test", "Host Person"))
+    member = auth(register(client, "e-member@example.test", "Member Person"))
+    admin = auth(register(client, "e-admin@example.test", "Admin Person"))
+    host_id = client.get("/api/me", headers=host).json()["id"]
+    member_id = client.get("/api/me", headers=member).json()["id"]
+    admin_id = client.get("/api/me", headers=admin).json()["id"]
+    with client.testing_session() as db:
+        db.execute(update(User).where(User.id == admin_id).values(role="admin"))
+        db.commit()
+    for headers, name in ((host, "Host Person"), (member, "Member Person")):
+        assert client.put("/api/me/onboarding", headers=headers, json={
+            "name": name, "birth_date": "2000-01-01",
+        }).status_code == 200
+    res = client.post("/api/activities", headers=host, json={
+        "title": "Engagement test", "city": "Lviv", "category_id": 1, "max_participants": 4,
+        "starts_at": (utc_now() + timedelta(days=3)).isoformat(),
+    })
+    activity_id = res.json()["id"]
+    activity = f"/api/activities/{activity_id}"
+    request_id = client.post(activity + "/requests", headers=member, json={}).json()["id"]
+    items = client.get("/api/notifications?unread=true", headers=host).json()["items"]
+    assert [item["kind"] for item in items] == ["join_requested"]
+    event = f"/api/notifications/{items[0]['event_id']}"
+    assert client.patch(event, headers=member, json={"read": True}).status_code == 404
+    assert client.patch(event, headers=host, json={"read": True}).status_code == 204
+    assert client.get("/api/me/unread", headers=host).json()["notifications"] == 0
+    assert client.patch(f"/api/requests/{request_id}", headers=host, json={"status": "accepted"}).status_code == 200
+    chat_id = client.get("/api/chats", headers=host).json()[0]["conversation_id"]
+    group = f"/api/chats/{chat_id}/messages"
+    message = client.post(group, headers=host, json={"body": "For the group"}).json()
+    assert client.get("/api/me/unread", headers=member).json()["group_messages"] == 1
+    cursor_path = f"/api/chats/group/{chat_id}/read"
+    assert client.put(cursor_path, headers=admin, json={"through_id": message["id"]}).status_code == 404
+    assert client.put(cursor_path, headers=member, json={"through_id": message["id"]}).status_code == 204
+    assert client.get("/api/me/unread", headers=member).json()["group_messages"] == 0
+    review = {"subject_id": host_id, "rating": 5}
+    assert client.post(activity + "/reviews", headers=member, json=review).status_code == 409
+    with client.testing_session() as db:
+        db.execute(update(Activity).where(Activity.id == activity_id).values(starts_at=utc_now() - timedelta(minutes=1)))
+        db.commit()
+    assert client.post(activity + "/complete", headers=host).status_code == 204
+    assert client.post(activity + "/reviews", headers=member, json=review | {"subject_id": member_id}).status_code == 422
+    res = client.post(activity + "/reviews", headers=member, json=review)
+    assert res.status_code == 201, res.text
+    review_id = res.json()["id"]
+    assert client.post(activity + "/reviews", headers=member, json=review).json()["code"] == "duplicate_review"
+    assert client.get(f"/api/users/{host_id}", headers=member).json()["average_rating"] == 5
+    assert client.patch(f"/api/admin/reviews/{review_id}", headers=admin, json={
+        "hidden": True, "reason": "Review moderation test",
+    }).status_code == 204
+    assert client.get(f"/api/users/{host_id}", headers=member).json()["review_count"] == 0
+    report = {"target_activity_id": activity_id, "reason": "Report for review"}
+    response = client.post("/api/reports", headers=member, json=report)
+    assert response.status_code == 201, response.text
+    assert client.post("/api/reports", headers=member, json=report).json()["code"] == "duplicate_report"
+    report_id = response.json()["id"]
+    assert client.get("/api/me/reports", headers=host).json()["items"] == []
+    assert client.get("/api/admin/reports", headers=member).status_code == 403
+    assert client.patch(f"/api/admin/reports/{report_id}", headers=admin, json={
+        "status": "in_review", "reason": "Claimed",
+    }).status_code == 200
+    assert client.patch(f"/api/admin/reports/{report_id}", headers=admin, json={
+        "status": "resolved", "reason": "Reviewed",
+    }).status_code == 200
+    assert client.patch(f"/api/admin/activities/{activity_id}/visibility", headers=admin, json={
+        "hidden": True, "reason": "Hide test",
+    }).status_code == 204
+    assert client.get(activity, headers=member).status_code == 404
+    assert client.get("/api/admin/statistics", headers=admin).json()["reports"] == {"resolved": 1}
+    assert len(client.get("/api/admin/moderation-decisions", headers=admin).json()["items"]) == 4

@@ -38,12 +38,13 @@ def activity_participant(viewer_id: int):
 
 def visible_activity(viewer_id: int | None):
     if viewer_id is None:
-        return Activity.visibility == "public"
+        return and_(Activity.visibility == "public", Activity.moderation_hidden.is_(False))
     invite = activity_invitations.c
     invited = select(1).where(
         invite.activity_id == Activity.id, invite.invitee_id == viewer_id, invite.revoked_at.is_(None),
     ).exists()
     return and_(
+        Activity.moderation_hidden.is_(False),
         without_block(viewer_id, Activity.host_id),
         or_(Activity.visibility == "public", Activity.host_id == viewer_id,
             activity_participant(viewer_id), invited),
@@ -56,6 +57,7 @@ def group_chat_allowed(viewer_id: int):
 
 def exact_location_allowed(viewer_id: int):
     return and_(
+        Activity.moderation_hidden.is_(False),
         without_block(viewer_id, Activity.host_id),
         group_chat_allowed(viewer_id),
     )

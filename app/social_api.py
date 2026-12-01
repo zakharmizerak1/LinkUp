@@ -9,6 +9,7 @@ from . import security
 from .api_errors import ApiError
 from .database import get_db, utc_isoformat, utc_now
 from .models import Activity, User, goals
+from .notifications import notify
 from .people_search import PeopleSearch, search_people, visible_profile
 from .profiles import ProfilePreferences, ProfileUpdate, ProfileValidationError, read_profile, save_profile
 from .social import (SocialError, _lock_pair, block_user, change_friendship,
@@ -80,6 +81,7 @@ def _find_pair(db, user_id, chat_id):
     _lock_pair(db, user_id, other)
     if not db.scalar(select(direct_contact_allowed(user_id, other))):
         raise SocialError("not_found")
+    return other
 
 
 def _request_friendship(db, user_id, other):
@@ -103,11 +105,12 @@ def _open_chat(db, user_id, other):
 
 
 def _send_direct(db, user_id, conversation_id, body):
-    _find_pair(db, user_id, conversation_id)
+    other = _find_pair(db, user_id, conversation_id)
     now = utc_now()
     message_id = db.scalar(direct_messages.insert().values(
         conversation_id=conversation_id, sender_id=user_id, body=body, created_at=now,
     ).returning(direct_messages.c.id))
+    notify(db, "direct_message", user_id, [other], direct_message_id=message_id)
     name = db.scalar(select(User.name).where(User.id == user_id))
     return {"id": message_id, "body": body, "created_at": utc_isoformat(now),
             "sender": {"id": user_id, "name": name}}
@@ -163,7 +166,8 @@ def social_router(authenticated):
         card = visible_profile(db, user.id, user_id)
         if card is None:
             raise ApiError(404, "not_found", "Користувача не знайдено")
-        return card
+        from .engagement_api import rating_summary
+        return card | rating_summary(db, user.id, user_id)
 
     @router.get("/recommendations/users")
     def recommendations(page: Page = Query(), user=auth, db=database):

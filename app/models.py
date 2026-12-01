@@ -3,6 +3,7 @@ from decimal import Decimal
 from sqlalchemy import String, Integer, Text, Boolean, LargeBinary, ForeignKey, UniqueConstraint, CheckConstraint, Table, Column, Date, Time, Numeric, Float, Index, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base, UTCDateTime
+from . import engagement_schema
 from . import social_schema  # Register internal social tables in Base.metadata.
 
 def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -67,6 +68,7 @@ class Activity(Base):
     activity_format: Mapped[str | None] = mapped_column(String(32))
     photo_key: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), server_default="open")
+    moderation_hidden: Mapped[bool] = mapped_column(server_default=text("false"))
     visibility: Mapped[str] = mapped_column(String(16), server_default='public')
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     host: Mapped[User] = relationship(back_populates="activities")

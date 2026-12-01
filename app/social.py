@@ -4,6 +4,7 @@ from sqlalchemy import and_, insert, or_, select, update
 from sqlalchemy.orm import Session
 
 from .database import utc_now
+from .notifications import notify
 from .models import Activity, JoinRequest, User
 from .participation import lock_activity
 from .social_schema import activity_invitations, blocked_users, favorites, friendships
@@ -19,7 +20,7 @@ def _lock_users(db: Session, *user_ids: int) -> None:
     if db.get_bind().dialect.name == "sqlite":
         # Obtain SQLite's writer lock before inspecting social state.
         db.execute(update(User).where(User.id == ids[0]).values(id=User.id))
-    locked = db.scalars(select(User.id).where(User.id.in_(ids)).order_by(User.id).with_for_update()).all()
+    locked = db.scalars(select(User.id).where(User.id.in_(ids)).order_by(User.id).with_for_update(key_share=True)).all()
     if locked != ids:
         raise SocialError("not_found")
 
@@ -108,6 +109,7 @@ def change_friendship(db: Session, actor_id: int, other_id: int, action: str) ->
         values = dict(status="pending", requested_by=actor_id, updated_at=utc_now())
         db.execute(friendships.update().where(key).values(**values) if row else
                    insert(friendships).values(**pair, **values))
+        notify(db, "friend_requested", actor_id, [other_id])
         return "pending"
 
     transitions = {
@@ -122,6 +124,8 @@ def change_friendship(db: Session, actor_id: int, other_id: int, action: str) ->
     if status != required or not authorized:
         raise SocialError("conflict")
     db.execute(friendships.update().where(key).values(status=result, updated_at=utc_now()))
+    if result in {"accepted", "rejected"}:
+        notify(db, f"friend_{result}", actor_id, [other_id])
     return result
 
 
@@ -149,14 +153,16 @@ def set_activity_invitation(db: Session, host_id: int, invitee_id: int, activity
         raise SocialError("not_found")
     if enabled:
         _unblocked(db, host_id, invitee_id)
-        if activity.status != "open" or activity.starts_at <= utc_now():
+        if activity.moderation_hidden or activity.status != "open" or activity.starts_at <= utc_now():
             raise SocialError("conflict")
     values = {"activity_id": activity_id, "invitee_id": invitee_id}
     key = _key(activity_invitations, values)
     row = db.execute(select(activity_invitations).where(key)).mappings().one_or_none()
     if enabled and row is None:
         db.execute(insert(activity_invitations).values(**values, created_at=utc_now()))
+        notify(db, "invited", host_id, [invitee_id], activity_id=activity_id)
     elif row is not None and enabled == (row["revoked_at"] is not None):
-        db.execute(activity_invitations.update().where(key).values(
-            revoked_at=None if enabled else utc_now(),
-        ))
+        values = {"revoked_at": None, "created_at": utc_now()} if enabled else {"revoked_at": utc_now()}
+        db.execute(activity_invitations.update().where(key).values(**values))
+        if enabled:
+            notify(db, "invited", host_id, [invitee_id], activity_id=activity_id)
