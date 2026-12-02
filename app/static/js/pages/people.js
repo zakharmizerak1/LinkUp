@@ -18,7 +18,7 @@ import { signInGate } from './gate.js';
 
 const positiveInt = (v) => (/^[1-9]\d{0,9}$/.test(v || '') ? Number(v) : null);
 const districtName = (lookups, id) => lookups?.districts?.find((d) => d.id === id)?.name;
-const PEOPLE = ['людину', 'людей', 'людей'];
+const PEOPLE = ['людину', 'людини', 'людей'];
 const NO_RELATIONS = () => ({ friendships: [], blocks: [], available: false });
 
 function personMeta(person, lookups) {
