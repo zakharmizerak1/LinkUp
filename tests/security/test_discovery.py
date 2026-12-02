@@ -125,3 +125,14 @@ def test_admin_catalog_management(client):
     catalog = client.get("/api/admin/catalog", headers=auth(admin)).json()
     assert any(i["id"] == iid and i["archived"] for i in catalog["interests"])
     assert client.patch("/api/admin/catalog/categories/999999", headers=auth(admin), json={"name": "Нова"}).status_code == 404
+
+
+def test_owner_sees_own_public_card_but_not_in_search(client):
+    """«Як мене бачать інші»: власна картка доступна, але власник не потрапляє у власний пошук."""
+    me = register(client, "me@example.com", "Ярема")
+    onboard(client, me, [1])
+    mine = me_id(client, me)
+    card = client.get(f"/api/users/{mine}", headers=auth(me))
+    assert card.status_code == 200 and card.json()["id"] == mine
+    assert "email" not in card.json() and "birth_date" not in card.json()
+    assert all(p["id"] != mine for p in client.get("/api/users", headers=auth(me)).json()["items"])

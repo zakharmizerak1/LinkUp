@@ -73,7 +73,7 @@ function barChart(title, rows, unit = '') {
       h('tbody', {}, rows.map((r) => {
         const bar = h('span', { class: 'bar' });
         bar.style.inlineSize = `${Math.round((r.value / max) * 100)}%`;
-        return h('tr', {}, h('th', { scope: 'row' }, r.label), h('td', {}, h('span', { class: 'bar-track', 'aria-hidden': 'true' }, bar), h('span', { class: 'tabular' }, `${r.value}${unit}`)));
+        return h('tr', {}, h('th', { scope: 'row' }, r.label), h('td', {}, h('div', { class: 'bar-cell' }, h('span', { class: 'bar-track', 'aria-hidden': 'true' }, bar), h('span', { class: 'tabular' }, `${r.value}${unit}`))));
       }))) : h('p', { class: 'muted small' }, 'Даних поки немає.'));
 }
 
@@ -154,7 +154,7 @@ const tabRenderers = {
       h('dl', { class: 'stats' }, stat(stats.users, 'Користувачів'), stat(stats.activities, 'Планів'), stat(stats.completed_activities, 'Завершених'),
         stat(overview.pending_requests, 'Заявок чекають'), stat(Object.values(stats.reports || {}).reduce((a, b) => a + b, 0), 'Скарг усього')),
       h('div', { class: 'chart-grid' },
-        barChart('Реєстрації за днями (UTC, до 30 днів)', (stats.registrations || []).map((r) => ({ label: formatShortDate(r.day), value: r.count }))),
+        barChart('Реєстрації за днями (UTC, до 30 днів)', [...(stats.registrations || [])].sort((a, b) => String(a.day).localeCompare(String(b.day))).map((r) => ({ label: formatShortDate(r.day), value: r.count }))),
         barChart('Плани за категоріями', (stats.categories || []).map((c) => ({ label: c.name, value: c.activities }))),
         barChart('Завершені плани за категоріями', (stats.categories || []).map((c) => ({ label: c.name, value: c.completed }))),
         barChart('Популярні інтереси (людей)', (stats.interests || []).map((i) => ({ label: i.name, value: i.users }))),

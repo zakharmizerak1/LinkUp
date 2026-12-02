@@ -4,7 +4,7 @@ from calendar import monthrange
 from datetime import date, time
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy import Select, and_, case, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from .models import (
@@ -58,7 +58,8 @@ def _matching_choice(table, column, ids, *, lookup=None):
 
 
 def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
-                  allowed_user_ids: Select | None = None, today: date | None = None) -> dict:
+                  allowed_user_ids: Select | None = None, today: date | None = None,
+                  include_viewer: bool = False) -> dict:
     """Return a page limited by the shared visibility policy and any caller restriction."""
     today = today or lviv_today()
     profile = user_profiles.c
@@ -71,7 +72,7 @@ def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
         case((profile.show_district.is_(True), preferences.district_id), else_=None).label("district_id"),
     ).join(user_profiles, profile.user_id == User.id).outerjoin(
         user_preferences, preferences.user_id == User.id
-    ).where(User.id != viewer_id, User.id.in_(visible_profile_ids(viewer_id)))
+    ).where(true() if include_viewer else User.id != viewer_id, User.id.in_(visible_profile_ids(viewer_id)))
     if allowed_user_ids is not None:
         stmt = stmt.where(User.id.in_(allowed_user_ids))
 
@@ -128,6 +129,8 @@ def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
 
 
 def visible_profile(db: Session, viewer_id: int, user_id: int) -> dict | None:
+    # Власник бачить свою картку в тій самій публічній проєкції, що й інші («Як мене бачать інші»).
     items = search_people(db, viewer_id, PeopleSearch(limit=1),
-                          allowed_user_ids=select(User.id).where(User.id == user_id))["items"]
+                          allowed_user_ids=select(User.id).where(User.id == user_id),
+                          include_viewer=viewer_id == user_id)["items"]
     return items[0] if items else None
