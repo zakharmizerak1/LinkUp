@@ -16,7 +16,7 @@ def main():
         tables = ", ".join(f"public.{quote(table.name)}" for table in models.Base.metadata.sorted_tables)
         connection.exec_driver_sql(f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {tables} TO linkup_app")
         connection.exec_driver_sql(
-            "GRANT SELECT ON public.v_activity_capacity, public.v_activity_statistics TO linkup_app"
+            "GRANT SELECT ON public.v_activity_capacity, public.v_activity_statistics, public.v_user_ratings, public.v_admin_category_totals TO linkup_app"
         )
         connection.exec_driver_sql("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO linkup_app")
 

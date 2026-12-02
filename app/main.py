@@ -23,6 +23,8 @@ from . import security
 from .social import _lock_pair, _lock_users, SocialError
 from .social_api import ActivityFormat, social_router
 from .profiles import read_profile
+from .engagement_api import engagement_router
+from .notifications import activity_members, notify
 from .social_visibility import exact_location_allowed, group_chat_allowed, visible_activity, without_block
 
 @asynccontextmanager
@@ -159,6 +161,9 @@ app.include_router(social_router(current_user))
 def admin_user(user:User=Depends(current_user)) -> User:
     if user.role!="admin": raise HTTPException(403,"Доступ лише для адміністратора")
     return user
+
+app.include_router(engagement_router(current_user, admin_user))
+
 
 def trim_text(value):
     return value.strip() if isinstance(value, str) else value
@@ -564,7 +569,10 @@ def update_activity(activity_id: int, data: ActivityIn, user: User=Depends(curre
     validate_activity_fields(db, values)
     for key, value in values.items():
         setattr(a, key, value)
+    changed = db.is_modified(a)
     a.city=data.city.strip(); a.title=data.title.strip(); a.location=data.location.strip()
+    if changed or db.is_modified(a):
+        notify(db, "activity_updated", user.id, activity_members(db, a.id), activity_id=a.id)
     db.commit(); db.refresh(a); return activity_dict(db.scalar(select(Activity).options(joinedload(Activity.host),joinedload(Activity.category)).where(Activity.id==a.id)),db,user.id,True)
 
 @app.delete("/api/activities/{activity_id}",status_code=204)
@@ -574,6 +582,7 @@ def delete_activity(activity_id:int,user:User=Depends(current_user),db:Session=D
         raise HTTPException(404, "Активність не знайдено")
     if a.host_id != user.id:
         raise HTTPException(403, "Скасувати може лише організатор")
+    notify(db, "activity_cancelled", user.id, activity_members(db, a.id, pending=True), activity_id=a.id)
     finish_activity(db, a, "cancelled")
     db.commit()
 
@@ -587,6 +596,7 @@ def complete_activity(activity_id: int, user: User = Depends(current_user), db: 
         raise HTTPException(403, "Завершити може лише організатор")
     if activity.starts_at > utc_now():
         raise HTTPException(409, "Активність ще не почалася")
+    notify(db, "activity_completed", user.id, activity_members(db, activity.id), activity_id=activity.id)
     finish_activity(db, activity, "completed")
     db.commit()
 
@@ -610,6 +620,9 @@ def remove_participant(activity_id: int, participant_id: int, user: User = Depen
         raise HTTPException(404, "Учасника не знайдено")
     request.end_reason = "left" if participant_id == user.id else "removed"
     request.ended_at = utc_now()
+    recipient = activity.host_id if participant_id == user.id else participant_id
+    notify(db, "member_left" if participant_id == user.id else "member_removed",
+           user.id, [recipient], activity_id=activity_id)
     db.commit()
 
 @app.post("/api/activities/{activity_id}/requests",status_code=201)
@@ -632,7 +645,9 @@ def request_join(activity_id:int,data:RequestIn,user:User=Depends(current_user),
     if existing: raise HTTPException(409,"Ви вже подавали заявку")
     if participant_count(db, a.id) >= a.max_participants:
         raise HTTPException(409, "Вільних місць немає")
-    r=JoinRequest(activity_id=activity_id,user_id=user.id,message=data.message.strip()); db.add(r); db.commit(); db.refresh(r)
+    r=JoinRequest(activity_id=activity_id,user_id=user.id,message=data.message.strip()); db.add(r)
+    notify(db, "join_requested", user.id, [a.host_id], activity_id=a.id)
+    db.commit(); db.refresh(r)
     return {"id":r.id,"status":r.effective_status,"message":r.message}
 
 @app.patch("/api/requests/{request_id}")
@@ -654,6 +669,8 @@ def update_request(request_id:int,data:StatusIn,user:User=Depends(current_user),
                                                 visible_activity(applicant))) is None:
             raise HTTPException(404, "Заявку не знайдено")
     request = resolve_request(db, request_id, user.id, data.status)
+    notify(db, f"join_{data.status}", user.id, [host_id if data.status == "withdrawn" else applicant],
+           activity_id=activity_id)
     db.commit()
     return {"id": request.id, "status": request.effective_status}
 
@@ -661,10 +678,10 @@ def update_request(request_id:int,data:StatusIn,user:User=Depends(current_user),
 def my_activities(user: User = Depends(current_user), db: Session = Depends(get_db),
                   page: ListPage = Depends(list_page)):
     stmt = select(Activity).options(joinedload(Activity.host), joinedload(Activity.category)).where(
-        Activity.host_id == user.id
+        Activity.host_id == user.id, Activity.moderation_hidden.is_(False)
     ).order_by(Activity.starts_at, Activity.id)
     return page.respond(db.scalars(page.apply(stmt)).all(),
-                        lambda items: activity_items(items, db, user.id, full=True))
+                        lambda items: [card for card in activity_items(items, db, user.id, full=True) if card is not None])
 
 
 @app.get("/api/my/requests")
@@ -753,7 +770,11 @@ def send_message(conversation_id:int,data:MessageIn,user:User=Depends(current_us
     body=data.body.strip()
     if not body: raise HTTPException(422,"Повідомлення не може бути порожнім")
     message=Message(conversation_id=conversation_id,sender_id=user.id,body=body)
-    db.add(message);db.commit();db.refresh(message)
+    db.add(message)
+    db.flush()
+    notify(db, "group_message", user.id, [activity.host_id, *activity_members(db, activity.id)],
+           group_message_id=message.id)
+    db.commit();db.refresh(message)
     return {"id":message.id,"body":message.body,"created_at":utc_isoformat(message.created_at),"sender":{"id":user.id,"name":user.name}}
 
 @app.get("/api/admin/overview")
@@ -804,6 +825,7 @@ def admin_delete_activity(
     activity = lock_activity(db, activity_id)
     if activity.visibility != "public":
         raise HTTPException(404, "Активність не знайдено")
+    notify(db, "activity_cancelled", admin.id, activity_members(db, activity.id, pending=True), activity_id=activity.id)
     finish_activity(db, activity, "cancelled")
     db.execute(moderation_actions.insert().values(
         actor_id=admin.id, target_activity_id=activity.id, action="cancel_activity",

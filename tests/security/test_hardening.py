@@ -91,7 +91,7 @@ def test_public_profile_exposes_only_public_fields(client):
     }).status_code == 200
     bob = register(client, "bob@example.com", "Боб")
     profile = client.get("/api/users/1", headers=auth(bob)).json()
-    assert set(profile) == {"id", "name", "bio", "age", "district_id"}
+    assert set(profile) == {"id", "name", "bio", "age", "district_id", "review_count", "average_rating"}
 
 
 def test_public_activity_never_exposes_contact_data(client, world):

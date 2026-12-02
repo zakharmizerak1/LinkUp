@@ -39,6 +39,7 @@ def utc_now():
 
 def prepare_sqlite(database_engine=engine):
     """Keep the existing SQLite schema available for local use."""
+    from .engagement_schema import VIEWS
     from .models import Activity, Conversation, user_goals, user_interests, user_preferred_categories
 
     with database_engine.begin() as connection:
@@ -71,6 +72,7 @@ def prepare_sqlite(database_engine=engine):
                 "activity_format": "VARCHAR(32)",
                 "photo_key": "TEXT",
                 "status": "VARCHAR(16) DEFAULT 'open' NOT NULL",
+                "moderation_hidden": "BOOLEAN NOT NULL DEFAULT FALSE",
                 "visibility": "VARCHAR(16) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public','private'))",
                 "closed_at": "DATETIME",
             },
@@ -85,6 +87,9 @@ def prepare_sqlite(database_engine=engine):
             for name, definition in definitions.items():
                 if name not in existing:
                     connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+        for name, query in VIEWS.items():
+            connection.exec_driver_sql(f"CREATE VIEW IF NOT EXISTS {name} AS {query}")
 
         for table in (user_goals, user_interests, user_preferred_categories):
             for index in table.indexes:

@@ -152,3 +152,27 @@
 `ActivityIn` приймає `visibility` зі значеннями `public` або `private`. Для створення типове `public`, редагування без параметра зберігає чинне значення. Запрошення не займає місця й не відкриває геопошук або груповий чат. Групові маршрути лишаються під `/api/chats/{id}/messages`. У спільному груповому чаті приховуються повідомлення між заблокованими сторонами. Щоб включити чат без доступної картки після блокування організатора, запитай `GET /api/chats?include_restricted=true`. У такому записі `activity: null`. Старі клієнти отримують лише записи з карткою. Особисті й групові ID належать різним просторам маршрутів. Розблокування не відновлює дружбу або запрошення.
 
 Помилки містять локалізований `detail` і машинний `code`. Основні коди — `auth_required` (401), `forbidden` (403), `not_found` (404), `conflict` (409), `validation_error` або `self_action` (422), `rate_limited` (429). Помилки полів містять `fields` з ключами на кшталт `birth_date`, `preferences.age_max`. Коди CSRF лишаються `csrf_origin` та `csrf_token`. Приклади: `PUT /api/me/onboarding` з `{"name":"Олена","birth_date":"2000-01-01","interest_ids":[1]}`, `POST /api/chats/direct` з `{"user_id":7}` → `{"conversation_id":3,"user_id":7}`. Опорні координати вилучаються з журналу доступу Uvicorn. Для окремого reverse proxy потрібне відповідне налаштування його журналу. Чинна політика браузера забороняє автоматичний доступ до геолокації. Сервер приймає координати, які користувач задає вручну.
+
+## Сповіщення, відгуки, скарги та модерація
+
+Усі маршрути вимагають сесію. Префікс `/api/admin` вимагає роль адміністратора. Списки повертають `{items,next_offset}` з `offset` і `limit` 1–50. Для змінювальних cookie-запитів діють чинні вимоги CSRF.
+
+| Метод і шлях | Параметри та результат |
+| --- | --- |
+| GET /api/notifications | `unread=true` фільтрує непрочитані, типово повертаються всі дозволені. Елемент має `event_id,kind,actor_id,activity_id,group_message_id,direct_message_id,review_id,conversation_id,created_at,read_at`. Приватні посилання відсутні або null. |
+| PATCH /api/notifications/{event_id} | `{"read":true}` → 204. Для чужого або недоступного сповіщення — 404. |
+| GET /api/me/unread | 200 `{notifications,messages,group_messages,direct_messages}`. `messages` є сумою двох лічильників чатів. |
+| PUT /api/chats/{kind}/{id}/read | `kind=group` або `direct`, `{"through_id":17}` → 204. Повідомлення має належати цьому доступному чату. |
+| POST /api/activities/{id}/reviews | `{"subject_id":7,"rating":5,"body":"Добра зустріч"}` → 201 Review. Текст необов’язковий, до 1000 символів. |
+| GET /api/users/{id}/reviews | 200 Page<Review> лише для доступного профілю й дозволених джерел. Деталі профілю `GET /api/users/{id}` додають `review_count` і `average_rating` (null, якщо оцінок немає). |
+| POST /api/reports | `{"target_activity_id":9,"reason":"Причина"}` → 201 Report. Можна передати `target_user_id` замість `target_activity_id`. Причина 1–500 символів. |
+| GET /api/me/reports | 200 Page<Report> власних скарг. |
+| GET /api/admin/reports | 200 Page<Report>, опційний `status`. |
+| PATCH /api/admin/reports/{id} | `{"status":"in_review","reason":"Взято в роботу"}` → 200 `{id,status}`; далі можливий `resolved` або `dismissed`. |
+| GET /api/admin/reviews | 200 Page<Review> для публічних активностей, опційно `hidden=true/false`. |
+| PATCH /api/admin/reviews/{id} | `{"hidden":true,"reason":"Причина"}` → 204. Може відновити через `hidden:false`. |
+| PATCH /api/admin/activities/{id}/visibility | Такий самий формат → 204 для публічної активності. Ховає або відновлює картку, зберігає історію. |
+| GET /api/admin/moderation-decisions | 200 Page з `id,actor_id,report_id,review_id,activity_id,action,reason,created_at`. Старі скасування доступні через `/api/admin/actions`. |
+| GET /api/admin/statistics | 200 `{users,activities,completed_activities,registrations,categories,interests,reports}`. Рядки `registrations` мають `{day,count}` (до 30 дат UTC), `categories` — `{id,name,activities,completed}`, `interests` — `{id,name,users}` (до 20). `reports` містить кількість за наявними статусами. |
+
+Review має `id,activity_id,author_id,subject_id,rating,body,created_at,hidden_at`. Report має `id,author_id,target_user_id,target_activity_id,reason,status,created_at`. Помилки зберігають `detail` і `code`. Конфлікти відгуку й скарги використовують `duplicate_review`, `review_not_eligible` і `duplicate_report`. Самооцінювання повертає 422 `self_action`. Для видимих групових подій блокування приховує заборонені ідентифікатори та повідомлення.

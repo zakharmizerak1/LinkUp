@@ -245,3 +245,33 @@ def test_geographic_coordinates_are_removed_from_uvicorn_log():
     assert GeographicQueryFilter().filter(record)
     assert "49.84" not in record.getMessage()
     assert record.args[2] == "/api/activities"
+
+
+def test_competing_reviews_and_rollback(social_engine, setup_data):
+    from sqlalchemy import update
+    from app.api_errors import ApiError
+    from app.engagement_api import ReviewInput, create_review
+    from app.engagement_schema import notification_events, reviews
+
+    with Session(social_engine) as db, db.begin():
+        db.execute(update(Activity).where(Activity.id == 1).values(
+            status="completed", closed_at=utc_now(),
+        ))
+    review = ReviewInput(subject_id=3, rating=4)
+    with Session(social_engine) as db:
+        create_review(db, 1, 1, review)
+        db.rollback()
+        assert db.scalar(select(func.count()).select_from(reviews)) == 0
+        assert db.scalar(select(func.count()).select_from(notification_events)) == 0
+
+    def attempt(db):
+        try:
+            create_review(db, 1, 1, review)
+        except ApiError as exc:
+            raise SocialError(exc.code) from exc
+        return "created"
+
+    assert sorted(_race(social_engine, attempt, attempt)) == ["created", "duplicate_review"]
+    with Session(social_engine) as db:
+        assert db.scalar(select(func.count()).select_from(reviews)) == 1
+        assert db.scalar(select(func.count()).select_from(notification_events)) == 1
