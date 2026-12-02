@@ -846,5 +846,5 @@ def activity_page(activity_id: int = PathParam(gt=0)):
 
 @app.get("/{page}",include_in_schema=False)
 def frontend_page(page:str):
-    if page not in {"explore","how","profile","my-activities","chats","welcome","admin","people","friends"}: raise HTTPException(404,"Сторінку не знайдено")
+    if page not in {"explore","how","profile","my-activities","chats","welcome","admin","people","friends","notifications"}: raise HTTPException(404,"Сторінку не знайдено")
     return index()

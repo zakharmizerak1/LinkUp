@@ -4,21 +4,49 @@
 // Фільтри не потрапляють в URL: критерії на кшталт віку чи часу не мають осідати в історії й журналах.
 import { h, icon, mount, announce } from '../core/dom.js';
 import { getState } from '../core/store.js';
-import { users as usersApi } from '../api/endpoints.js';
+import { users as usersApi, reviews as reviewsApi } from '../api/endpoints.js';
 import { isAborted } from '../api/client.js';
 import { readPage } from '../api/pagination.js';
 import { loadLookups } from '../api/profile.js';
 import { loadMore } from '../components/load-more.js';
 import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { field, chipGroup, checkedIds } from '../components/form.js';
-import { relationActions, loadRelations } from '../components/social-actions.js';
+import { relationActions, loadRelations, reportButton } from '../components/social-actions.js';
 import { initials, count } from '../core/format.js';
-import { peopleParams, FORMATS } from '../core/social-model.js';
+import { peopleParams, FORMATS, ratingSummary } from '../core/social-model.js';
+import { formatShortDate } from '../core/format.js';
 import { signInGate } from './gate.js';
 
 const positiveInt = (v) => (/^[1-9]\d{0,9}$/.test(v || '') ? Number(v) : null);
 const districtName = (lookups, id) => lookups?.districts?.find((d) => d.id === id)?.name;
 const PEOPLE = ['людину', 'людини', 'людей'];
+/** Відгуки про людину (FR-013): Page<Review>; автор — за дозволеним профілем, інакше без імені. */
+function reviewsSection(person) {
+  const body = h('div', {});
+  const stars = (n) => h('span', { class: 'stars', 'aria-label': `Оцінка ${n} з 5` }, '★'.repeat(n), h('span', { class: 'stars-off', 'aria-hidden': 'true' }, '★'.repeat(5 - n)));
+  const names = new Map();
+  const nameOf = (id) => { if (!names.has(id)) names.set(id, usersApi.get(id).then((u) => u.name).catch(() => null)); return names.get(id); };
+  const row = async (r) => h('li', { class: 'card review' },
+    h('div', { class: 'review-head' }, stars(r.rating), h('span', { class: 'muted small' }, `${(await nameOf(r.author_id)) || 'Учасник'} · ${formatShortDate(r.created_at)}`)),
+    r.body ? h('p', { class: 'review-body' }, r.body) : null);
+  const load = async () => {
+    loading(body, 'Завантажуємо відгуки', 1);
+    try {
+      const fetchPage = (offset) => reviewsApi.forUser(person.id, new URLSearchParams({ limit: '10', offset: String(offset) }));
+      const first = readPage(await fetchPage(0));
+      const ul = h('ul', { class: 'review-list', role: 'list' }, await Promise.all(first.items.map(row)));
+      doneLoading(body);
+      const more = loadMore({ fetchPage, append: async (items) => ul.append(...await Promise.all(items.map(row))) });
+      more.setNext(first.next);
+      mount(body, first.items.length ? h('div', { class: 'stack' }, ul, more.node) : h('p', { class: 'muted' }, 'Відгуків поки немає. Вони зʼявляються після спільних завершених планів.'));
+    } catch (error) { doneLoading(body); mount(body, errorState(error, load, { headingLevel: 'h3' })); }
+  };
+  load();
+  const summary = ratingSummary(person);
+  return h('section', { class: 'stack', 'aria-labelledby': 'reviews-title' },
+    h('h2', { id: 'reviews-title', class: 'h3' }, 'Відгуки', summary ? h('span', { class: 'rating-badge' }, ` ★ ${summary}`) : null), body);
+}
+
 const NO_RELATIONS = () => ({ friendships: [], blocks: [], available: false });
 
 function personMeta(person, lookups) {
@@ -201,11 +229,14 @@ function renderPerson(container, id) {
       mount(root,
         h('div', { class: 'page-head profile-head' },
           h('span', { class: 'avatar avatar-lg', 'aria-hidden': 'true' }, initials(person.name)),
-          h('div', { class: 'stack-xs' }, h('h1', { id: 'person-title' }, person.name), meta ? h('p', { class: 'muted' }, meta) : null)),
+          h('div', { class: 'stack-xs' }, h('h1', { id: 'person-title' }, person.name), meta ? h('p', { class: 'muted' }, meta) : null,
+            ratingSummary(person) ? h('p', { class: 'rating-badge' }, `★ ${ratingSummary(person)}`) : null)),
         isMe ? h('p', { class: 'alert alert-info' }, 'Так твій профіль бачать інші користувачі.') : null,
         person.bio ? h('section', { class: 'stack', 'aria-labelledby': 'bio-title' }, h('h2', { id: 'bio-title', class: 'h3' }, 'Про себе'), h('p', {}, person.bio)) : null,
         interests.length ? h('section', { class: 'stack', 'aria-labelledby': 'int-title' }, h('h2', { id: 'int-title', class: 'h3' }, 'Інтереси'), h('ul', { class: 'tag-list', role: 'list' }, interests.map((n) => h('li', { class: 'badge' }, n)))) : null,
-        actions);
+        actions,
+        reviewsSection(person),
+        isMe ? null : h('div', {}, reportButton({ target_user_id: person.id }, person.name)));
     } catch (error) {
       doneLoading(root);
       mount(root, error?.status === 404

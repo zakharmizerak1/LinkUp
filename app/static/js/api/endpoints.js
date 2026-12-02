@@ -76,6 +76,8 @@ export const activities = {
   create: (data) => api('/activities', json('POST', data)),
   update: (id, data) => api(`/activities/${encodeURIComponent(id)}`, json('PUT', data)),
   remove: (id) => api(`/activities/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Організатор завершує план після початку; відкриває відгуки учасникам. */
+  complete: (id) => api(`/activities/${encodeURIComponent(id)}/complete`, { method: 'POST' }),
   requestJoin: (id, message) => api(`/activities/${encodeURIComponent(id)}/requests`, json('POST', { message })),
   /** Вихід учасника з плану (сам учасник) або виключення (організатор). */
   removeParticipant: (id, userId) => api(`/activities/${encodeURIComponent(id)}/participants/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
@@ -100,6 +102,8 @@ export const chats = {
   openDirect: (userId) => api('/chats/direct', json('POST', { user_id: userId })),
   directMessages: (id) => api(`/chats/direct/${encodeURIComponent(id)}/messages`, { key: `direct-${id}` }),
   directSend: (id, body) => api(`/chats/direct/${encodeURIComponent(id)}/messages`, json('POST', { body })),
+  /** Стан прочитання: kind = group | direct, through_id — ID останнього показаного повідомлення. */
+  markRead: (kind, id, throughId) => api(`/chats/${kind}/${encodeURIComponent(id)}/read`, json('PUT', { through_id: throughId })),
   messages: (id) => api(`/chats/${encodeURIComponent(id)}/messages`, { key: `chat-${id}` }),
   send: (id, body) => api(`/chats/${encodeURIComponent(id)}/messages`, json('POST', { body })),
 };
@@ -111,4 +115,32 @@ export const admin = {
   /** Скасування адміністратором з обовʼязковою причиною (1–500 символів), яка йде в журнал модерації. */
   removeActivity: (id, reason) => api(`/admin/activities/${encodeURIComponent(id)}`, json('DELETE', { reason })),
   actions: (params) => api(withQuery('/admin/actions', params)),
+  // Модерація (docs/ENGAGEMENT.md): черга скарг, відгуки, видимість планів, журнал рішень, статистика.
+  reports: (params) => api(withQuery('/admin/reports', params)),
+  decideReport: (id, status, reason) => api(`/admin/reports/${encodeURIComponent(id)}`, json('PATCH', { status, reason })),
+  reviews: (params) => api(withQuery('/admin/reviews', params)),
+  setReviewHidden: (id, hidden, reason) => api(`/admin/reviews/${encodeURIComponent(id)}`, json('PATCH', { hidden, reason })),
+  setActivityHidden: (id, hidden, reason) => api(`/admin/activities/${encodeURIComponent(id)}/visibility`, json('PATCH', { hidden, reason })),
+  decisions: (params) => api(withQuery('/admin/moderation-decisions', params)),
+  statistics: () => api('/admin/statistics'),
+};
+
+/** Сповіщення: Page<{event_id,kind,actor_id,activity_id,conversation_id,review_id,created_at,read_at,...}>. */
+export const notifications = {
+  list: (params) => api(withQuery('/notifications', params), { key: 'notifications' }),
+  markRead: (eventId) => api(`/notifications/${encodeURIComponent(eventId)}`, json('PATCH', { read: true })),
+  /** {notifications, messages, group_messages, direct_messages} */
+  unread: () => api('/me/unread'),
+};
+
+export const reviews = {
+  /** Після спільної завершеної активності: {subject_id, rating 1–5, body?}. */
+  create: (activityId, data) => api(`/activities/${encodeURIComponent(activityId)}/reviews`, json('POST', data)),
+  forUser: (userId, params) => api(withQuery(`/users/${encodeURIComponent(userId)}/reviews`, params)),
+};
+
+export const reports = {
+  /** {target_user_id | target_activity_id, reason 1–500}. */
+  create: (data) => api('/reports', json('POST', data)),
+  mine: (params) => api(withQuery('/me/reports', params)),
 };

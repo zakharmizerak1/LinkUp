@@ -6,6 +6,8 @@ import { h, icon, mount } from '../core/dom.js';
 import { getState } from '../core/store.js';
 import { activities as activitiesApi, requests as requestsApi, favorites as favoritesApi, invitations as invitationsApi, friendships as friendshipsApi, users as usersApi } from '../api/endpoints.js';
 import { readPage } from '../api/pagination.js';
+import { reviews as reviewsApi } from '../api/endpoints.js';
+import { reportButton } from '../components/social-actions.js';
 import { splitFriendships } from '../core/social-model.js';
 import { isAborted } from '../api/client.js';
 import { loading, doneLoading, errorState, emptyState } from '../components/states.js';
@@ -52,8 +54,16 @@ function hostActions(activity, reload) {
     try { await activitiesApi.remove(activity.id); toast('План скасовано'); navigate('/my-activities'); } catch (error) { toastError(error.message); }
   });
   const open = (activity.status ?? 'open') === 'open';
+  const started = (parseApiDate(activity.starts_at)?.getTime() ?? Infinity) <= Date.now();
+  const complete = h('button', { type: 'button', class: 'btn btn-secondary' }, icon('check'), 'Завершити план');
+  complete.addEventListener('click', async () => {
+    const ok = await confirmDialog({ title: 'Завершити план?', message: 'Учасники зможуть залишити відгуки одне одному. Після завершення план не можна редагувати.', confirmLabel: 'Завершити' });
+    if (!ok) return;
+    try { await withBusy(complete, () => activitiesApi.complete(activity.id)); toast('План завершено'); reload(); } catch (error) { toastError(error.message); }
+  });
   return h('div', { class: 'stack' },
     h('div', { class: 'action-row' },
+      open && started ? complete : null,
       h('a', { class: 'btn btn-primary', href: `/chats?activity_id=${activity.id}` }, icon('message-circle'), 'Чат плану'),
       open ? h('button', { type: 'button', class: 'btn btn-secondary', on: { click: () => openActivityForm({ activity, onSaved: reload }) } }, icon('pencil'), 'Редагувати') : null,
       open ? remove : null),
@@ -133,6 +143,40 @@ function invitePanel(activity) {
   };
   load();
   return section;
+}
+
+/**
+ * Відгуки після завершеного плану (FR-040): учасник оцінює інших учасників і організатора 1–5 з необовʼязковим
+ * текстом. Сервер перевіряє спільну участь і повтор (409 duplicate_review); блок приховує сторону.
+ */
+function reviewPanel(activity, me) {
+  const others = (activity.participants || []).filter((p) => p.id !== me.id);
+  if (!others.length) return null;
+  const card = (p) => {
+    const name = `rating-${p.id}`;
+    const radios = h('div', { class: 'rating-input', role: 'radiogroup', 'aria-label': `Оцінка для ${p.name}` },
+      [1, 2, 3, 4, 5].map((n) => h('label', { class: 'rating-option' }, h('input', { type: 'radio', name, value: n, required: true }), h('span', {}, `${n}★`))));
+    const text = h('textarea', { class: 'textarea', name: 'body', rows: 2, maxlength: 1000, 'aria-label': `Відгук для ${p.name} (необовʼязково)`, placeholder: 'Як пройшла зустріч? (необовʼязково)' });
+    const submit = submitButton('Надіслати відгук', { variant: 'secondary' });
+    const form = h('form', { class: 'stack review-form', novalidate: true }, h('strong', {}, p.name, p.role === 'host' ? ' · організатор' : ''), radios, text, formError(), h('div', {}, submit));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const rating = Number(form.querySelector(`input[name="${name}"]:checked`)?.value);
+      if (!rating) { showServerError(form, { message: 'Обери оцінку від 1 до 5.' }); return; }
+      try {
+        await withBusy(submit, () => reviewsApi.create(activity.id, { subject_id: p.id, rating, body: text.value.trim() || null }));
+        mount(form, h('p', { class: 'muted' }, icon('check', 'icon icon-sm'), ` Відгук для ${p.name} надіслано.`));
+      } catch (error) {
+        if (error.status === 409) mount(form, h('p', { class: 'muted' }, `${p.name}: ${error.message}`));
+        else showServerError(form, error);
+      }
+    });
+    return h('li', { class: 'card' }, form);
+  };
+  return h('section', { class: 'stack', 'aria-labelledby': 'review-title' },
+    h('h2', { id: 'review-title', class: 'h3' }, 'Оціни учасників'),
+    h('p', { class: 'muted small' }, 'Оцінки формують рейтинг у профілі. Відгук можна залишити один раз для кожної людини.'),
+    h('ul', { class: 'person-list', role: 'list' }, others.map(card)));
 }
 
 function joinPanel(activity, reload) {
@@ -241,6 +285,7 @@ export function renderActivity(container, id) {
             metaRow('users', 'Учасники', `${count(activity.participant_count, ['учасник', 'учасники', 'учасників'])} з ${activity.max_participants}${spots ? ` · ${spots.toLowerCase()}` : ''}`)),
           !insider ? h('p', { class: 'muted small' }, icon('lock', 'icon icon-sm inline-icon'), 'Точне місце зустрічі й імена учасників бачать організатор і підтверджені учасники.') : null,
           insider && Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude) ? activityMap({ items: [activity], title: 'Точка зустрічі' }) : null,
+          me && insider && activity.status === 'completed' ? reviewPanel(activity, me) : null,
           activity.description ? h('section', { class: 'stack', 'aria-labelledby': 'about-title' }, h('h2', { id: 'about-title', class: 'h3' }, 'Про план'), h('p', { class: 'activity-desc' }, activity.description)) : null,
           h('section', { class: 'stack', 'aria-labelledby': 'people-title' },
             h('h2', { id: 'people-title', class: 'h3' }, 'Хто йде'),
@@ -254,6 +299,7 @@ export function renderActivity(container, id) {
         h('aside', { class: 'activity-aside panel stack', 'aria-label': 'Дії' },
           isHost ? hostActions(activity, load) : joinPanel(activity, load),
           me ? favoriteButton(activity) : null,
+          me && !isHost ? reportButton({ target_activity_id: activity.id }, activity.title) : null,
           isHost && (activity.status ?? 'open') === 'open' ? invitePanel(activity) : null)));
   };
   load();

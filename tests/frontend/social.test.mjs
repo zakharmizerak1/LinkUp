@@ -162,3 +162,17 @@ test('карта: точки лише з дозволеними координа
   assert.deepEqual(box, { x: -4, y: -4, size: 8 });
   assert.deepEqual(mapViewBox([], 0), { x: -3, y: -3, size: 6 });
 });
+
+test('сповіщення, рейтинг і переходи статусу скарги', async () => {
+  const { notificationText, ratingSummary, REPORT_NEXT } = await import('../../app/static/js/core/social-model.js');
+  assert.equal(notificationText('friend_requested', 'Олена'), 'Олена хоче додати тебе в друзі');
+  assert.equal(notificationText('direct_message', null), 'Користувач надіслав(-ла) особисте повідомлення', 'недоступний профіль — без імені');
+  assert.equal(notificationText('щось_нове', 'Олена'), 'Нова подія');
+  assert.equal(ratingSummary({ average_rating: 4.5, review_count: 2 }), '4,5 · 2 відгуки');
+  assert.equal(ratingSummary({ average_rating: 5, review_count: 11 }), '5,0 · 11 відгуків');
+  assert.equal(ratingSummary({ average_rating: 3, review_count: 1 }), '3,0 · 1 відгук');
+  assert.equal(ratingSummary({ average_rating: null, review_count: 0 }), null, 'без оцінок рейтинг не вигадується');
+  assert.deepEqual(REPORT_NEXT.open, ['in_review']);
+  assert.deepEqual(REPORT_NEXT.in_review, ['resolved', 'dismissed']);
+  assert.deepEqual(REPORT_NEXT.resolved, []);
+});

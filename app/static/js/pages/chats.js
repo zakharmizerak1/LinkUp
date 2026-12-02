@@ -40,6 +40,7 @@ const groupRoom = (c) => ({
   activityId: c.activity?.id ?? null,
   read: () => chatsApi.messages(c.conversation_id),
   send: (body) => chatsApi.send(c.conversation_id, body),
+  markRead: (through) => chatsApi.markRead('group', c.conversation_id, through),
 });
 const directRoom = (c) => ({
   key: `d${c.conversation_id}`,
@@ -51,6 +52,7 @@ const directRoom = (c) => ({
   userId: c.user_id,
   read: () => chatsApi.directMessages(c.conversation_id),
   send: (body) => chatsApi.directSend(c.conversation_id, body),
+  markRead: (through) => chatsApi.markRead('direct', c.conversation_id, through),
 });
 
 export function renderChatPage(container, ctx) {
@@ -108,6 +110,10 @@ export function renderChatPage(container, ctx) {
           const known = new Set([...messages.querySelectorAll('[data-id]')].map((el) => el.dataset.id));
           if (!messages.querySelector('[data-id]')) messages.replaceChildren();
           messages.append(...rows.filter((m) => !known.has(String(m.id))).map((m) => messageItem(m, me.id)));
+        }
+        // Стан прочитання (FR-037): підтверджуємо останнє показане повідомлення; курсор на сервері не йде назад.
+        if (newest !== null && newest !== lastId) {
+          r.markRead(newest).then(() => window.dispatchEvent(new CustomEvent('linkup:unread-changed'))).catch(() => {});
         }
         lastId = newest;
         if (initial || atBottom) messages.scrollTop = messages.scrollHeight;

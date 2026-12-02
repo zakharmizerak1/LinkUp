@@ -7,7 +7,7 @@ import { setState, getState, subscribe } from './js/core/store.js';
 import { clearSession, markSignedIn, migrateLegacyStorage } from './js/core/session.js';
 import { applyTheme, getTheme } from './js/core/theme.js';
 import { h, icon } from './js/core/dom.js';
-import { auth, lookups } from './js/api/endpoints.js';
+import { auth, lookups, notifications } from './js/api/endpoints.js';
 import { renderHeader, renderBottomNav, renderFooter } from './js/components/layout.js';
 import { toast } from './js/components/toast.js';
 import { homePage } from './js/pages/home.js';
@@ -20,6 +20,7 @@ import { renderChatPage } from './js/pages/chats.js';
 import { adminPage } from './js/pages/admin.js';
 import { peoplePage } from './js/pages/people.js';
 import { friendsPage } from './js/pages/friends.js';
+import { notificationsPage } from './js/pages/notifications.js';
 import { renderOnboarding } from './js/pages/onboarding.js';
 import { renderAuth } from './js/pages/auth.js';
 
@@ -32,6 +33,7 @@ route('/chats', { title: 'Повідомлення', render: renderChatPage });
 route('/admin', adminPage);
 route('/people', peoplePage);
 route('/friends', friendsPage);
+route('/notifications', notificationsPage);
 // Пряма адреса плану; ID обмежено як на сервері (додатне ціле).
 routePattern(/^\/activities\/(?<id>[1-9]\d{0,9})$/, { title: 'План', render: (container, ctx) => renderActivity(container, Number(ctx.params.id)) });
 route('/welcome', {
@@ -56,6 +58,19 @@ fallback({
   },
 });
 
+/** Лічильники непрочитаних сповіщень і повідомлень (GET /api/me/unread): після переходу й раз на хвилину. */
+let unreadBusy = false;
+export async function refreshUnread() {
+  if (!getState().me || document.hidden || unreadBusy) return;
+  unreadBusy = true;
+  try {
+    const u = await notifications.unread();
+    const prev = getState().unread;
+    if (!prev || prev.notifications !== u.notifications || prev.messages !== u.messages) setState({ unread: { notifications: u.notifications, messages: u.messages } });
+  } catch { /* лічильник не критичний */ } finally { unreadBusy = false; }
+}
+window.addEventListener('linkup:unread-changed', refreshUnread);
+
 async function logout() {
   try { await auth.logout(); } catch { /* навіть якщо сервер недоступний, локальний стан очищаємо */ }
   clearSession();
@@ -74,8 +89,11 @@ async function start() {
   startRouter();
   document.addEventListener('click', (e) => { if (e.target.closest('[data-action="logout"]')) logout(); });
   window.addEventListener('linkup:route', chrome);
+  window.addEventListener('linkup:route', refreshUnread);
+  setInterval(refreshUnread, 60000);
+  document.addEventListener('visibilitychange', refreshUnread);
   window.addEventListener('linkup:session-expired', () => {
-    setState({ me: null });
+    setState({ me: null, unread: null });
     toast('Сесія завершилась. Увійди знову.', { type: 'error' });
     // Перемальовуємо поточну сторінку: захищені розділи покажуть запрошення увійти замість застарілих даних.
     render();

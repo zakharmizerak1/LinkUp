@@ -7,6 +7,10 @@ import { openActivityForm } from './activity-form.js';
 import { activityHref } from './activity-card.js';
 import { navigate } from '../core/router.js';
 
+/** Лічильник непрочитаного (GET /api/me/unread) поруч із пунктом меню; 99+ для великих чисел. */
+const countBadge = (n, what) => (n > 0 ? h('span', { class: 'count-badge' }, n > 99 ? '99+' : String(n), h('span', { class: 'visually-hidden' }, ` ${what}`)) : null);
+const unread = () => getState().unread || { notifications: 0, messages: 0 };
+
 /** Після створення плану з шапки чи нижньої панелі — одразу відкриваємо його сторінку. */
 const afterCreate = (activity) => {
   window.dispatchEvent(new CustomEvent('linkup:activity-saved', { detail: activity }));
@@ -32,7 +36,7 @@ function navItems() {
     { href: '/explore', label: 'Плани', icon: 'compass' },
     signedIn ? { href: '/my-activities', label: 'Мої плани', icon: 'clipboard-list' } : null,
     signedIn ? { href: '/people', label: 'Люди', icon: 'users' } : null,
-    signedIn ? { href: '/chats', label: 'Чати', icon: 'message-circle' } : null,
+    signedIn ? { href: '/chats', label: 'Чати', icon: 'message-circle', badge: () => countBadge(unread().messages, 'непрочитаних повідомлень') } : null,
     { href: '/how', label: 'Як це працює', icon: 'info', desktopOnly: true },
     isAdmin() ? { href: '/admin', label: 'Адмін', icon: 'shield-check', desktopOnly: true } : null,
   ].filter(Boolean);
@@ -74,9 +78,11 @@ export function renderHeader() {
   const root = document.getElementById('site-header');
   const { me } = getState();
   const nav = h('nav', { class: 'main-nav', 'aria-label': 'Основна навігація' },
-    h('ul', { role: 'list' }, navItems().map((item) => h('li', {}, h('a', { href: item.href, 'aria-current': isCurrent(item.href) ? 'page' : null }, item.label)))));
+    h('ul', { role: 'list' }, navItems().map((item) => h('li', {}, h('a', { href: item.href, 'aria-current': isCurrent(item.href) ? 'page' : null }, item.label, item.badge?.())))));
+  const n = unread().notifications;
+  const bell = me ? h('a', { class: 'btn btn-icon btn-ghost bell', href: '/notifications', 'aria-label': n ? `Сповіщення: ${n} нових` : 'Сповіщення', 'aria-current': isCurrent('/notifications') ? 'page' : null }, icon('bell'), countBadge(n, 'нових сповіщень')) : null;
   const actions = h('div', { class: 'header-actions' },
-    themeButton(),
+    themeButton(), bell,
     me
       ? [h('button', { type: 'button', class: 'btn btn-primary desktop-only', on: { click: () => openActivityForm({ onSaved: afterCreate }) } }, icon('plus'), 'Створити план'), userMenu(me)]
       : [h('a', { class: 'btn btn-ghost', href: `/welcome?auth=login&next=${encodeURIComponent(location.pathname + location.search)}` }, 'Увійти'),
@@ -91,7 +97,7 @@ export function renderBottomNav() {
   const items = me
     ? [link('/', 'Головна', 'house'), link('/explore', 'Плани', 'compass'),
        h('li', { class: 'create' }, h('button', { type: 'button', on: { click: () => openActivityForm({ onSaved: afterCreate }) } }, icon('plus'), 'Створити')),
-       link('/chats', 'Чати', 'message-circle'), link('/my-activities', 'Мої', 'clipboard-list')]
+       h('li', {}, h('a', { href: '/chats', 'aria-current': isCurrent('/chats') ? 'page' : null }, icon('message-circle'), 'Чати', countBadge(unread().messages, 'непрочитаних'))), link('/my-activities', 'Мої', 'clipboard-list')]
     : [link('/', 'Головна', 'house'), link('/explore', 'Плани', 'compass'), link('/how', 'Як це працює', 'info'),
        h('li', {}, h('a', { href: `/welcome?auth=login&next=${encodeURIComponent(location.pathname + location.search)}` }, icon('log-in'), 'Увійти'))];
   mount(root, h('ul', { role: 'list' }, items));

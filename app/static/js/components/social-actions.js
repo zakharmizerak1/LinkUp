@@ -1,8 +1,9 @@
 // Дії зі стосунками між людьми: дружба (запит, прийняття, відхилення, відкликання, видалення) і блокування.
 // Стан визначається за GET /api/friendships і GET /api/me/blocks (relationTo у core/social-model.js).
 import { h, icon } from '../core/dom.js';
-import { friendships as friendshipsApi, blocks as blocksApi } from '../api/endpoints.js';
-import { confirmDialog } from './dialog.js';
+import { friendships as friendshipsApi, blocks as blocksApi, reports as reportsApi } from '../api/endpoints.js';
+import { confirmDialog, openDialog } from './dialog.js';
+import { field, validate, showServerError, formError, submitButton, withBusy } from './form.js';
 import { toast, toastError } from './toast.js';
 import { relationTo } from '../core/social-model.js';
 import { readPage } from '../api/pagination.js';
@@ -77,4 +78,31 @@ export function relationActions({ userId, name, relations, onChange, compact = f
   // Особистий чат доступний лише між друзями (POST /api/chats/direct відкриває його ідемпотентно).
   const write = relation === 'friends' ? h('a', { class: `btn btn-secondary${size}`, href: `/chats?user_id=${userId}` }, icon('message-circle', 'icon icon-sm'), 'Написати', h('span', { class: 'visually-hidden' }, `: ${name}`)) : null;
   return h('div', { class: 'relation-actions' }, badge, write, actions[relation], relation === 'blocked' ? null : block);
+}
+
+/**
+ * «Поскаржитися» (FR-042): target — { target_user_id } або { target_activity_id }. Причина 1–500 символів.
+ * Повторна активна скарга на ту саму ціль → 409 duplicate_report з поясненням сервера.
+ */
+export function reportButton(target, what, { compact = true } = {}) {
+  const button = h('button', { type: 'button', class: `btn btn-ghost${compact ? ' btn-sm' : ''}` }, icon('circle-alert', 'icon icon-sm'), 'Поскаржитися', h('span', { class: 'visually-hidden' }, `: ${what}`));
+  button.addEventListener('click', () => {
+    const reason = field({ label: 'Що сталося', name: 'reason', type: 'textarea', required: true, maxlength: 500, rows: 4, hint: 'Скаргу бачать лише адміністратори. Опиши порушення без зайвих персональних даних.' });
+    const submit = submitButton('Надіслати скаргу', { variant: 'danger' });
+    const cancel = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Скасувати');
+    const form = h('form', { class: 'stack', novalidate: true }, reason.el, formError(), h('div', { class: 'dialog-actions' }, cancel, submit));
+    const { close } = openDialog({ title: `Скарга: ${what}`, body: [form] });
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      form.elements.reason.value = form.elements.reason.value.trim();
+      if (!validate(form)) return;
+      try {
+        await withBusy(submit, () => reportsApi.create({ ...target, reason: form.elements.reason.value }));
+        close();
+        toast('Скаргу надіслано. Адміністратори розглянуть її.');
+      } catch (error) { showServerError(form, error); }
+    });
+  });
+  return button;
 }

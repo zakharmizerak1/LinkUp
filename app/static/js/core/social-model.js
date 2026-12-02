@@ -232,3 +232,43 @@ export function mapViewBox(points = [], radiusKm = 0) {
   const half = Math.ceil(extent + 1);
   return { x: -half, y: -half, size: half * 2 };
 }
+
+// ---- Сповіщення: тексти за типом події (app/notifications.py). Імʼя — лише якщо профіль доступний. ----
+const NOTIFICATION_TEXT = {
+  join_requested: (a) => `${a} хоче приєднатися до твого плану`,
+  join_accepted: () => 'Твою заявку прийнято',
+  join_rejected: () => 'Твою заявку відхилено',
+  join_withdrawn: (a) => `${a} відкликав(-ла) заявку`,
+  member_left: (a) => `${a} вийшов(-ла) з плану`,
+  member_removed: () => 'Тебе виключено з плану',
+  activity_updated: () => 'План, у якому ти береш участь, змінено',
+  activity_cancelled: () => 'План скасовано',
+  activity_completed: () => 'План завершено — можна залишити відгук',
+  invited: (a) => `${a} запрошує тебе в план`,
+  group_message: (a) => `${a} написав(-ла) в чаті плану`,
+  direct_message: (a) => `${a} надіслав(-ла) особисте повідомлення`,
+  friend_requested: (a) => `${a} хоче додати тебе в друзі`,
+  friend_accepted: (a) => `${a} прийняв(-ла) запит у друзі`,
+  friend_rejected: (a) => `${a} відхилив(-ла) запит у друзі`,
+  friend_withdrawn: (a) => `${a} відкликав(-ла) запит у друзі`,
+  friend_removed: (a) => `${a} прибрав(-ла) тебе з друзів`,
+  review_received: () => 'Ти отримав(-ла) новий відгук',
+};
+export function notificationText(kind, actorName) {
+  const fn = NOTIFICATION_TEXT[kind];
+  const actor = actorName || 'Користувач';
+  return fn ? fn(actor) : 'Нова подія';
+}
+
+// ---- Відгуки й рейтинги ----
+/** Середня оцінка для показу: «4,5 · 2 відгуки»; null, якщо оцінок немає. */
+export function ratingSummary({ average_rating: avg, review_count: n } = {}) {
+  if (!Number.isFinite(avg) || !Number.isInteger(n) || n < 1) return null;
+  const v = n % 100; const l = v % 10;
+  const word = v > 10 && v < 20 ? 'відгуків' : l === 1 ? 'відгук' : l >= 2 && l <= 4 ? 'відгуки' : 'відгуків';
+  return `${avg.toFixed(1).replace('.', ',')} · ${n} ${word}`;
+}
+
+export const REPORT_STATUS = { open: 'Нова', in_review: 'На розгляді', resolved: 'Вирішено', dismissed: 'Відхилено' };
+/** Дозволені переходи статусу скарги в адмінці (сервер перевіряє те саме). */
+export const REPORT_NEXT = { open: ['in_review'], in_review: ['resolved', 'dismissed'], resolved: [], dismissed: [] };
