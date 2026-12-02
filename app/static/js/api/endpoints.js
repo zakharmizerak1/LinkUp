@@ -35,6 +35,8 @@ export const users = {
   get: (id) => api(`/users/${encodeURIComponent(id)}`, { key: `user-${id}` }),
   /** GET /api/users з фільтрами → Page<ProfileCard {id,name,bio,age,district_id}>. */
   search: (params) => api(`/users?${params}`, { key: 'people-search' }),
+  /** FR-012: завершені плани людини (лише якщо вона відкрила історію). */
+  history: (id, params) => api(withQuery(`/users/${encodeURIComponent(id)}/activities`, params)),
   /** Page<{id,name,common_interests: число,match_percent}>. */
   recommended: (params) => api(`/recommendations/users${params?.toString() ? `?${params}` : ''}`),
 };
@@ -89,6 +91,9 @@ export const requests = {
 
 const withQuery = (path, params) => (params?.toString() ? `${path}?${params}` : path);
 
+/** FR-026: персональна стрічка доступних майбутніх планів. */
+export const feed = (params) => api(withQuery('/recommendations/activities', params));
+
 export const my = {
   /** Без параметрів — повний масив (головна); з pageParams() — Page<Activity>. */
   activities: (params) => api(withQuery('/my/activities', params)),
@@ -123,6 +128,13 @@ export const admin = {
   setActivityHidden: (id, hidden, reason) => api(`/admin/activities/${encodeURIComponent(id)}/visibility`, json('PATCH', { hidden, reason })),
   decisions: (params) => api(withQuery('/admin/moderation-decisions', params)),
   statistics: () => api('/admin/statistics'),
+  /** FR-044: блокування (suspended) або відновлення (active) акаунта з причиною; сесії відкликаються. */
+  setUserStatus: (id, status, reason) => api(`/admin/users/${encodeURIComponent(id)}/status`, json('PATCH', { status, reason })),
+  accountActions: (params) => api(withQuery('/admin/account-actions', params)),
+  /** FR-045: довідники категорій та інтересів разом з архівними. */
+  catalog: () => api('/admin/catalog'),
+  createCatalogItem: (kind, name) => api(`/admin/catalog/${kind}`, json('POST', { name })),
+  updateCatalogItem: (kind, id, data) => api(`/admin/catalog/${kind}/${encodeURIComponent(id)}`, json('PATCH', data)),
 };
 
 /** Сповіщення: Page<{event_id,kind,actor_id,activity_id,conversation_id,review_id,created_at,read_at,...}>. */

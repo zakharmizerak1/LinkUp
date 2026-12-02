@@ -1,4 +1,4 @@
-// Каталог планів. Фільтри зберігаються в URL (?q=&city=&category_id=&from=&to=&spots=1),
+// Каталог планів. Фільтри зберігаються в URL (?q=&city=&category_id=&from=&to=&spots=1&sort=budget),
 // тому посиланням можна поділитися, а «Назад» повертає ті самі результати.
 // Деталі плану живуть на /activities/ID; старе /explore?activity=ID перенаправляється туди.
 import { h, icon, mount, announce } from '../core/dom.js';
@@ -116,6 +116,7 @@ function toApiParams(query) {
   if (from) params.set('from_date', from.from);
   if (to) params.set('to_date', to.to);
   if (query.get('spots') === '1') params.set('spots', 'true');
+  if (query.get('sort') === 'budget') params.set('sort', 'budget');
   return params;
 }
 
@@ -132,7 +133,7 @@ function renderList(container, query) {
   const fromInput = h('input', { class: 'input', type: 'date', id: 'from', name: 'from', value: query.get('from') || '' });
   const toInput = h('input', { class: 'input', type: 'date', id: 'to', name: 'to', value: query.get('to') || '' });
   const spots = h('input', { type: 'checkbox', id: 'spots', name: 'spots', value: '1', checked: query.get('spots') === '1' });
-  const advancedOpen = Boolean(query.get('from') || query.get('to') || query.get('spots'));
+  const advancedOpen = Boolean(query.get('from') || query.get('to') || query.get('spots') || query.get('sort'));
 
   // Поля «Місто» та «Категорія»: на desktop — в основному ряду, на мобільному — у розкривній панелі «Фільтри».
   const cityField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'city' }, 'Місто'), cityInput);
@@ -145,7 +146,9 @@ function renderList(container, query) {
   const advanced = h('div', { class: 'filters-advanced' },
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'from' }, 'Від дати'), fromInput),
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'to' }, 'До дати'), toInput),
-    h('label', { class: 'checkbox', for: 'spots' }, spots, 'Лише з вільними місцями'));
+    h('label', { class: 'checkbox', for: 'spots' }, spots, 'Лише з вільними місцями'),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'sort' }, 'Сортування'),
+      h('select', { class: 'select', id: 'sort', name: 'sort' }, h('option', { value: '', selected: query.get('sort') !== 'budget' }, 'Спершу найближчі'), h('option', { value: 'budget', selected: query.get('sort') === 'budget' }, 'Спершу дешевші'))));
   const summaryLabel = h('span', {}, 'Фільтри');
   const details = h('details', { class: 'filters-more', open: advancedOpen },
     h('summary', {}, icon('sliders-horizontal', 'icon icon-sm'), summaryLabel), advanced);

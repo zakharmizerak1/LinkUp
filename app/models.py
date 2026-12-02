@@ -26,8 +26,11 @@ class User(Base):
     city: Mapped[str] = mapped_column(String(100), default="")
     bio: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    # FR-044 / AUTH-12: заблокований адміністратором акаунт не входить і втрачає сесії.
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
     __table_args__ = (
         CheckConstraint("email = lower(trim(email))", name="ck_users_email_normalized"),
+        CheckConstraint("status IN ('active','suspended')", name="ck_users_status"),
     )
     interests: Mapped[list["Interest"]] = relationship(secondary=user_interests, back_populates="users")
     activities: Mapped[list["Activity"]] = relationship(back_populates="host")
@@ -238,4 +241,21 @@ rate_limit_hits = Table(
     Column("hits", Integer, nullable=False),
     CheckConstraint("length(key_digest) = 32 AND hits >= 0", name="ck_rate_limit_hits_valid"),
     Index("ix_rate_limit_hits_window", "window_start"),
+)
+
+
+# Журнал дій адміністратора з акаунтами (блокування й відновлення), окремо від модерації контенту.
+account_actions = Table(
+    "account_actions", Base.metadata,
+    Column("id", Integer, primary_key=True),
+    Column("actor_id", Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False),
+    Column("action", String(16), nullable=False),
+    Column("reason", Text, nullable=False),
+    Column("created_at", UTCDateTime(), nullable=False),
+    CheckConstraint("action IN ('suspend','restore')", name="ck_account_actions_action"),
+    CheckConstraint("length(trim(reason)) BETWEEN 1 AND 500", name="ck_account_actions_reason"),
+    CheckConstraint("actor_id <> user_id", name="ck_account_actions_not_self"),
+    Index("ix_account_actions_user", "user_id", "created_at"),
+    Index("ix_account_actions_created", "created_at", "id"),
 )

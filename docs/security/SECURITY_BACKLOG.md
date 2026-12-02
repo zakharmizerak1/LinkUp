@@ -39,7 +39,10 @@
 | SEC-027 | Журнал подій безпеки | Інформаційна | P2 | Codex | — | Відкрито |
 | SEC-028 | Production-конфігурація (TrustedHost, HTTPS, розмір тіла) | Інформаційна | P1 | Codex | Етап 28 | Заблоковано етапом 28 |
 | SEC-029 | Немає `Cache-Control` для `/static/`: браузер евристично кешує ES-модулі й після оновлення може виконувати застарілий код (відтворено в Playwright 29.11.2026) | Низька | P1 | Codex | — | Закрито (Codex, main 3582ff4): `/static/` і HTML-оболонка мають `Cache-Control: no-cache`; перевірено на стеку `linkup-claude` 01.12.2026 |
-| SEC-030 | Адреса в `title`/`description` обходить приватність `location` | Низька | P2 | Claude Code | — | Прийнято: підказки у формі; модерація — у майбутніх скаргах |
+| SEC-030 | Адреса в `title`/`description` обходить приватність `location` | Низька | P2 | Claude Code | — | Пом'якшено (02.12.2026): підказки у формі, скарга на план (`POST /api/reports`) і приховування картки адміністратором (`PATCH /api/admin/activities/{id}/visibility`). Автоматичне виявлення адреси в тексті не робимо |
+| SEC-031 | Розподілені невдалі входи з ≥4 IP блокували власника на годину (ліміт `login_email`) | Середня | P1 | Claude Code | — | Закрито (02.12.2026): cookie довіреного пристрою (HMAC, HttpOnly) звільняє браузер власника від ліміту на email; ліміти на пару email+IP та IP діють для всіх. Тест `test_distributed_guessing_cannot_lock_the_owners_trusted_device` |
+| SEC-032 | Списки без параметрів сторінки повертали всі рядки (каталог, «Мої плани», заявки, чати) | Низька | P1 | Claude Code | — | Закрито (02.12.2026): сумісний режим обмежено 200 рядками (`ListPage.LEGACY_MAX`), frontend використовує сторінки. Тест `test_legacy_list_mode_is_bounded` |
+| SEC-033 | Блокування акаунта адміністратором (AUTH-12, FR-044) | Середня | P0 | Claude Code | — | Закрито (02.12.2026): `users.status`, `PATCH /api/admin/users/{id}/status`, відкликання сесій, відмова у вході після правильного пароля, журнал `account_actions`. Тести `tests/security/test_account_status.py` |
 
 ## Критерії приймання
 

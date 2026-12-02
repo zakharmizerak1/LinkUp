@@ -18,14 +18,16 @@ from sqlalchemy.orm import Session, joinedload
 from .database import engine, get_db, naive_utc, prepare_sqlite, utc_isoformat, utc_now
 from .participation import active_participation, finish_activity, lock_activity, participant_count, require_open, resolve_request
 from .privacy_logging import install_geographic_log_filter
-from .models import User, Category, Interest, Activity, JoinRequest, Conversation, Message, districts, moderation_actions, user_profiles
+from .models import User, Category, Interest, Activity, JoinRequest, Conversation, Message, districts, moderation_actions, user_profiles, account_actions
 from . import security
 from .social import _lock_pair, _lock_users, SocialError
+from .api_errors import ApiError
 from .social_api import ActivityFormat, social_router
 from .profiles import read_profile
 from .engagement_api import engagement_router
 from .notifications import activity_members, notify
-from .social_visibility import exact_location_allowed, group_chat_allowed, visible_activity, without_block
+from .social_visibility import exact_location_allowed, group_chat_allowed, visible_activity, visible_profile_ids, without_block
+from .models import user_interests, user_preferred_categories
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -234,9 +236,13 @@ class ListPage:
     limit: int
     offset: int
 
+    # Сумісний режим без параметрів сторінки повертає масив, але не більше LEGACY_MAX рядків:
+    # жодна відповідь списку не може бути необмеженою. Повні списки — через paginate/limit/offset.
+    LEGACY_MAX = 200
+
     def apply(self, statement):
         if not self.enabled:
-            return statement
+            return statement.limit(self.LEGACY_MAX)
         return statement.offset(self.offset).limit(self.limit + 1)
 
     def respond(self, rows, serialize):
@@ -366,23 +372,31 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
         raise
     db.refresh(user)
     start_session(response, request, db, user)
+    security.set_device_cookie(response, user.id)
     return {"user":user_dict(user)}
 
 @app.post("/api/auth/login")
 def login(data: LoginIn, request: Request, response: Response, db: Session=Depends(get_db)):
     email = data.email.strip().lower()
     ip = security.client_ip(request)
+    user=db.scalar(select(User).where(User.email==email))
     # Count first (atomic, shared by all workers), forgive on success. The per-pair bucket stops
-    # guessing from one place; a stranger cannot lock the owner out from a different address.
-    buckets = (("login_ip", ip), ("login_pair", f"{email}|{ip}"), ("login_email", email))
+    # guessing from one place. The account-wide bucket is skipped for the owner's trusted device,
+    # so attempts distributed over many addresses cannot lock the owner out (AUTH-12 lockout risk).
+    buckets = [("login_ip", ip), ("login_pair", f"{email}|{ip}")]
+    if not security.trusted_device(request, user.id if user else None):
+        buckets.append(("login_email", email))
     for bucket, key in buckets:
         security.enforce(db, bucket, key)
-    user=db.scalar(select(User).where(User.email==email))
     valid = verify_password(data.password, user.password_hash if user else _DUMMY_HASH) and user is not None
     if not valid: raise HTTPException(401,"Неправильний email або пароль")
     for bucket, key in buckets:
         security.forgive(db, bucket, key)
+    if user.status != "active":
+        # Статус розкривається лише після правильного пароля; сесія не створюється.
+        raise ApiError(403, "account_suspended", "Акаунт заблоковано адміністратором")
     start_session(response, request, db, user)
+    security.set_device_cookie(response, user.id)
     return {"user":user_dict(user)}
 
 @app.post("/api/auth/logout")
@@ -455,7 +469,7 @@ def list_activities(
     spots: bool = False,
     category_ids: list[int] | None = Query(default=None),
     max_budget: Decimal | None = Query(default=None, ge=0, max_digits=12, decimal_places=2),
-    sort: Literal["date", "distance"] = "date",
+    sort: Literal["date", "distance", "budget"] = "date",
     lat: float | None = Query(default=None, ge=-90, le=90),
     lon: float | None = Query(default=None, ge=-180, le=180),
     radius_km: float | None = Query(default=None, gt=0, allow_inf_nan=False),
@@ -483,6 +497,9 @@ def list_activities(
         if sort == "distance":
             stmt = stmt.order_by(distance)
         page = ListPage(True, page.limit, page.offset)
+    if sort == "budget":
+        # FR-020: спершу дешевші; плани без вказаного бюджету — в кінці (переносимо між SQLite і PostgreSQL).
+        stmt = stmt.order_by(Activity.budget.is_(None), Activity.budget)
     stmt = stmt.order_by(Activity.starts_at, Activity.id)
     if city: stmt=stmt.where(Activity.city.icontains(city.strip(), autoescape=True))
     if category_id is not None or category_ids:
@@ -792,7 +809,142 @@ def admin_overview(_:User=Depends(admin_user),db:Session=Depends(get_db)):
 @app.get("/api/admin/users")
 def admin_users(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=250),offset:int=Query(default=0,ge=0)):
     rows=db.scalars(select(User).order_by(User.created_at.desc(), User.id.desc()).offset(offset).limit(limit)).all()
-    return [{"id":u.id,"name":u.name,"email":u.email,"city":u.city,"role":u.role,"created_at":utc_isoformat(u.created_at)} for u in rows]
+    return [{"id":u.id,"name":u.name,"email":u.email,"city":u.city,"role":u.role,"status":u.status,"created_at":utc_isoformat(u.created_at)} for u in rows]
+
+
+class AccountStatusIn(BaseModel):
+    status: Literal["active", "suspended"]
+    reason: str = Field(min_length=1, max_length=500)
+    normalize_reason = field_validator("reason", mode="before")(trim_text)
+
+
+@app.patch("/api/admin/users/{user_id}/status")
+def admin_set_user_status(user_id: int = PathParam(gt=0), data: AccountStatusIn = ..., admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    """FR-044 / AUTH-12: блокування й відновлення акаунта з причиною в журналі та відкликанням сесій."""
+    if user_id == admin.id:
+        raise ApiError(422, "self_action", "Не можна змінити статус власного акаунта")
+    try:
+        _lock_users(db, admin.id, user_id)
+    except SocialError:
+        raise ApiError(404, "not_found", "Користувача не знайдено") from None
+    target = db.get(User, user_id)
+    if target is None:
+        raise ApiError(404, "not_found", "Користувача не знайдено")
+    if target.role == "admin":
+        raise ApiError(409, "conflict", "Статус адміністратора змінюється лише вручну на сервері")
+    if target.status == data.status:
+        raise ApiError(409, "conflict", "Акаунт уже має цей статус")
+    target.status = data.status
+    if data.status == "suspended":
+        security.revoke_user_sessions(db, target.id)
+    db.execute(account_actions.insert().values(
+        actor_id=admin.id, user_id=target.id, action="suspend" if data.status == "suspended" else "restore",
+        reason=data.reason, created_at=utc_now(),
+    ))
+    db.commit()
+    return {"id": target.id, "status": target.status}
+
+
+class CatalogItemIn(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=80)
+    archived: bool | None = None
+    normalize_name = field_validator("name", mode="before")(trim_text)
+
+
+CATALOG = {"categories": Category, "interests": Interest}
+
+
+@app.get("/api/admin/catalog")
+def admin_catalog(admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    """FR-045: довідники разом з архівованими значеннями (вони малі, тому без сторінок)."""
+    return {kind: [{"id": row.id, "name": row.name, "archived": row.archived}
+                   for row in db.scalars(select(model).order_by(model.name, model.id))]
+            for kind, model in CATALOG.items()}
+
+
+@app.post("/api/admin/catalog/{kind}", status_code=201)
+def admin_catalog_create(kind: Literal["categories", "interests"], data: CatalogItemIn, admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    if not data.name:
+        raise ApiError(422, "validation_error", "Вкажи назву", {"name": "Обовʼязкове поле"})
+    row = CATALOG[kind](name=data.name)
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise ApiError(409, "conflict", "Така назва вже є") from None
+    return {"id": row.id, "name": row.name, "archived": row.archived}
+
+
+@app.patch("/api/admin/catalog/{kind}/{item_id}")
+def admin_catalog_update(kind: Literal["categories", "interests"], item_id: int = PathParam(gt=0), data: CatalogItemIn = ..., admin: User = Depends(admin_user), db: Session = Depends(get_db)):
+    """Перейменування або архівація. Архівне значення зникає з публічних довідників, але старі звʼязки лишаються."""
+    row = db.get(CATALOG[kind], item_id, with_for_update=True)
+    if row is None:
+        raise ApiError(404, "not_found", "Значення не знайдено")
+    if data.name is not None:
+        row.name = data.name
+    if data.archived is not None:
+        row.archived = data.archived
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise ApiError(409, "conflict", "Така назва вже є") from None
+    return {"id": row.id, "name": row.name, "archived": row.archived}
+
+
+@app.get("/api/users/{user_id}/activities")
+def user_history(user_id: int = PathParam(gt=0), viewer: User = Depends(current_user), db: Session = Depends(get_db),
+                 limit: int = Query(default=20, ge=1, le=50), offset: int = Query(default=0, ge=0, le=2147483647)):
+    """FR-012: завершені плани, де людина була організатором або підтвердженим учасником.
+
+    Власник бачить свою історію завжди. Інші — лише якщо профіль їм видимий (завершена анкета, без блокування)
+    і власник увімкнув `show_history`. Кожен план додатково проходить `visible_activity` читача, а картка —
+    звичайну проєкцію H-01 (без адреси для сторонніх).
+    """
+    if viewer.id != user_id:
+        allowed = db.scalar(select(user_profiles.c.user_id).where(
+            user_profiles.c.user_id == user_id, user_profiles.c.show_history.is_(True),
+            user_profiles.c.user_id.in_(visible_profile_ids(viewer.id)),
+        ))
+        if allowed is None:
+            raise ApiError(404, "not_found", "Історія недоступна")
+    took_part = select(JoinRequest.activity_id).where(JoinRequest.user_id == user_id, JoinRequest.status == "accepted")
+    stmt = select(Activity).options(joinedload(Activity.host), joinedload(Activity.category)).where(
+        Activity.status == "completed", visible_activity(viewer.id),
+        or_(Activity.host_id == user_id, Activity.id.in_(took_part)),
+    ).order_by(Activity.starts_at.desc(), Activity.id.desc())
+    rows = db.scalars(stmt.offset(offset).limit(limit + 1)).unique().all()
+    return ListPage(True, limit, offset).respond(rows, lambda items: activity_items(items, db, viewer.id))
+
+
+@app.get("/api/recommendations/activities")
+def activity_feed(viewer: User = Depends(current_user), db: Session = Depends(get_db),
+                  limit: int = Query(default=20, ge=1, le=50), offset: int = Query(default=0, ge=0, le=2147483647)):
+    """FR-026: персональна стрічка — доступні майбутні відкриті плани з улюблених категорій користувача
+    або від організаторів зі спільними інтересами; без власних планів і тих, куди вже подано заявку."""
+    security.enforce(db, "search", f"user:{viewer.id}")
+    mine = select(user_interests.c.interest_id).where(user_interests.c.user_id == viewer.id)
+    hosts_alike = select(user_interests.c.user_id).where(user_interests.c.interest_id.in_(mine))
+    preferred = select(user_preferred_categories.c.category_id).where(user_preferred_categories.c.user_id == viewer.id)
+    applied = select(JoinRequest.activity_id).where(JoinRequest.user_id == viewer.id)
+    stmt = select(Activity).options(joinedload(Activity.host), joinedload(Activity.category)).where(
+        Activity.status == "open", Activity.starts_at >= utc_now(), visible_activity(viewer.id),
+        Activity.host_id != viewer.id, Activity.id.not_in(applied),
+        or_(Activity.category_id.in_(preferred), Activity.host_id.in_(hosts_alike)),
+    ).order_by(Activity.category_id.in_(preferred).desc(), Activity.starts_at, Activity.id)
+    rows = db.scalars(stmt.offset(offset).limit(limit + 1)).unique().all()
+    return ListPage(True, limit, offset).respond(rows, lambda items: activity_items(items, db, viewer.id))
+
+
+@app.get("/api/admin/account-actions")
+def admin_account_actions(admin: User = Depends(admin_user), db: Session = Depends(get_db),
+                          limit: int = Query(default=20, ge=1, le=50), offset: int = Query(default=0, ge=0, le=2147483647)):
+    table = account_actions
+    rows = db.execute(select(table).order_by(table.c.created_at.desc(), table.c.id.desc())
+                      .offset(offset).limit(limit + 1)).mappings().all()
+    return ListPage(True, limit, offset).respond(rows, lambda items: [dict(row, created_at=utc_isoformat(row.created_at)) for row in items])
 
 @app.get("/api/admin/activities")
 def admin_activities(_:User=Depends(admin_user),db:Session=Depends(get_db),limit:int=Query(default=100,ge=1,le=250),offset:int=Query(default=0,ge=0)):
@@ -841,7 +993,11 @@ def index():
 
 
 @app.get("/activities/{activity_id}", include_in_schema=False)
-def activity_page(activity_id: int = PathParam(gt=0)):
+def activity_page(activity_id: str):
+    """Пряма адреса плану. Некоректний ID — та сама HTML-оболонка зі статусом 404 (сторінка «не знайдено»),
+    а не JSON-помилка валідації."""
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", activity_id):
+        return FileResponse(ROOT / "static" / "index.html", status_code=404, headers={"Cache-Control": "no-cache"})
     return index()
 
 @app.get("/{page}",include_in_schema=False)

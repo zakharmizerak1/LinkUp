@@ -176,3 +176,11 @@ test('сповіщення, рейтинг і переходи статусу с
   assert.deepEqual(REPORT_NEXT.in_review, ['resolved', 'dismissed']);
   assert.deepEqual(REPORT_NEXT.resolved, []);
 });
+
+test('пошук людей: мінімальний збіг лише в межах 1–100', async () => {
+  const { peopleParams } = await import('../../app/static/js/core/social-model.js');
+  assert.equal(peopleParams({ min_match: '50' }).get('min_match'), '50');
+  assert.equal(peopleParams({ min_match: '0' }).has('min_match'), false);
+  assert.equal(peopleParams({ min_match: '150' }).has('min_match'), false);
+  assert.equal(peopleParams({ min_match: '' }).has('min_match'), false);
+});

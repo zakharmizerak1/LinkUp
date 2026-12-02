@@ -3,12 +3,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, or_, select
+from sqlalchemy import and_, case, func, or_, select
 
 from . import security
 from .api_errors import ApiError
 from .database import get_db, utc_isoformat, utc_now
-from .models import Activity, User, goals
+from .models import Activity, User, goals, user_interests, user_profiles
 from .notifications import notify
 from .people_search import PeopleSearch, search_people, visible_profile
 from .profiles import ProfilePreferences, ProfileUpdate, ProfileValidationError, read_profile, save_profile
@@ -36,6 +36,8 @@ class ProfileInput(ProfileUpdate):
 
 class PeopleSearchInput(PeopleSearch):
     activity_format: ActivityFormat | None = None
+    # FR-025: мінімальний відсоток збігу видимих інтересів (100 × Жаккар).
+    min_match: int | None = Field(default=None, ge=1, le=100)
 
 
 class Target(BaseModel):
@@ -121,6 +123,22 @@ def _message_projection(row):
             "sender": {"id": row.sender_id, "name": row.name}}
 
 
+def match_at_least(viewer_id: int, percent: int):
+    """FR-025/FR-028: ID людей, у яких 100 × |A ∩ B| / |A ∪ B| ≥ percent за видимими інтересами.
+
+    Інтереси іншої людини враховуються лише з прапорцем `show_interests`; власні — завжди.
+    |A ∪ B| = |A| + |B| − |A ∩ B|, тож достатньо двох агрегатів без самозʼєднання множин.
+    """
+    ui = user_interests.c
+    mine = select(ui.interest_id).where(ui.user_id == viewer_id)
+    mine_count = select(func.count()).select_from(mine.subquery()).scalar_subquery()
+    shared = func.sum(case((ui.interest_id.in_(mine), 1), else_=0))
+    total = func.count()
+    return select(ui.user_id).join(user_profiles, user_profiles.c.user_id == ui.user_id).where(
+        user_profiles.c.show_interests.is_(True), ui.user_id != viewer_id,
+    ).group_by(ui.user_id).having(100 * shared >= percent * (total + mine_count - shared))
+
+
 def social_router(authenticated):
     router = APIRouter(prefix="/api")
     auth = Depends(authenticated)
@@ -159,7 +177,8 @@ def social_router(authenticated):
     @router.get("/users")
     def people(criteria: PeopleSearchInput = Query(), user=auth, db=database):
         security.enforce(db, "search", f"user:{user.id}")
-        return search_people(db, user.id, criteria)
+        allowed = match_at_least(user.id, criteria.min_match) if criteria.min_match else None
+        return search_people(db, user.id, criteria, allowed_user_ids=allowed)
 
     @router.get("/users/{user_id}")
     def profile(user_id: Identifier, user=auth, db=database):

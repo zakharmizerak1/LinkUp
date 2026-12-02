@@ -47,6 +47,30 @@ function reviewsSection(person) {
     h('h2', { id: 'reviews-title', class: 'h3' }, 'Відгуки', summary ? h('span', { class: 'rating-badge' }, ` ★ ${summary}`) : null), body);
 }
 
+/** Історія завершених планів (FR-012): видно, лише якщо людина відкрила її в налаштуваннях приватності. */
+function historySection(person) {
+  const body = h('div', {});
+  const section = h('section', { class: 'stack', 'aria-labelledby': 'history-title' }, h('h2', { id: 'history-title', class: 'h3' }, 'Спільні плани в минулому'), body);
+  const load = async () => {
+    loading(body, 'Завантажуємо історію', 1);
+    try {
+      const fetchPage = (offset) => usersApi.history(person.id, new URLSearchParams({ limit: '6', offset: String(offset) }));
+      const first = readPage(await fetchPage(0));
+      doneLoading(body);
+      const list = h('ul', { class: 'review-list', role: 'list' }, first.items.map((a) => h('li', {}, h('a', { href: `/activities/${a.id}` }, a.title), h('span', { class: 'muted small' }, ` · ${formatShortDate(a.starts_at)}`))));
+      const more = loadMore({ fetchPage, append: (items) => list.append(...items.map((a) => h('li', {}, h('a', { href: `/activities/${a.id}` }, a.title)))) });
+      more.setNext(first.next);
+      mount(body, first.items.length ? h('div', { class: 'stack' }, list, more.node) : h('p', { class: 'muted' }, 'Завершених планів поки немає.'));
+    } catch (error) {
+      if (error.status === 404) { section.remove(); return; } // історію приховано — не показуємо розділ зовсім
+      doneLoading(body);
+      mount(body, errorState(error, load, { headingLevel: 'h3' }));
+    }
+  };
+  load();
+  return section;
+}
+
 const NO_RELATIONS = () => ({ friendships: [], blocks: [], available: false });
 
 function personMeta(person, lookups) {
@@ -119,6 +143,7 @@ function filtersForm(ctx, onApply) {
   const at = field({ label: 'Вільний(-а) о', name: 'at_time', type: 'time', optional: true });
   const budget = field({ label: 'Бюджет, грн', name: 'budget', type: 'number', optional: true, min: 0, step: '0.01', inputmode: 'decimal' });
   const format = field({ label: 'Формат', name: 'activity_format', type: 'select', optional: true, options: [{ value: '', label: 'Будь-який' }, ...FORMATS] });
+  const match = field({ label: 'Збіг інтересів від, %', name: 'min_match', type: 'number', optional: true, min: 1, max: 100, inputmode: 'numeric', hint: '100 × спільні / усі інтереси двох людей.' });
   const more = h('details', { class: 'filters-more' },
     h('summary', {}, icon('sliders-horizontal', 'icon icon-sm'), 'Більше фільтрів'),
     h('div', { class: 'stack' },
@@ -126,7 +151,7 @@ function filtersForm(ctx, onApply) {
       Array.isArray(lookups.goals) ? chipGroup({ legend: 'Цілі', name: 'goal_ids', items: lookups.goals }) : null,
       chipGroup({ legend: 'Категорії планів', name: 'category_ids', items: lookups.categories }),
       h('p', { class: 'field-hint' }, 'Розмір групи, час, бюджет і формат знаходять лише тих, хто відкрив свої уподобання.'),
-      h('div', { class: 'field-row' }, group.el, at.el), h('div', { class: 'field-row' }, budget.el, format.el)));
+      h('div', { class: 'field-row' }, group.el, at.el), h('div', { class: 'field-row' }, budget.el, format.el), match.el));
   const form = h('form', { class: 'stack panel filters', role: 'search', 'aria-label': 'Пошук людей', novalidate: true },
     q.el, h('div', { class: 'field-row' }, h('div', { class: 'field-row' }, ageMin.el, ageMax.el), district.el), more,
     h('div', { class: 'filter-actions' },
@@ -136,7 +161,7 @@ function filtersForm(ctx, onApply) {
     const el = form.elements;
     return {
       q: el.q.value, age_min: el.age_min.value, age_max: el.age_max.value, district_id: el.district_id.value,
-      group_size: el.group_size.value, at_time: el.at_time.value, budget: el.budget.value, activity_format: el.activity_format.value,
+      group_size: el.group_size.value, at_time: el.at_time.value, budget: el.budget.value, activity_format: el.activity_format.value, min_match: el.min_match.value,
       interest_ids: checkedIds(form, 'interest_ids'), goal_ids: checkedIds(form, 'goal_ids'), category_ids: checkedIds(form, 'category_ids'),
     };
   };
@@ -235,6 +260,7 @@ function renderPerson(container, id) {
         person.bio ? h('section', { class: 'stack', 'aria-labelledby': 'bio-title' }, h('h2', { id: 'bio-title', class: 'h3' }, 'Про себе'), h('p', {}, person.bio)) : null,
         interests.length ? h('section', { class: 'stack', 'aria-labelledby': 'int-title' }, h('h2', { id: 'int-title', class: 'h3' }, 'Інтереси'), h('ul', { class: 'tag-list', role: 'list' }, interests.map((n) => h('li', { class: 'badge' }, n)))) : null,
         actions,
+        historySection(person),
         reviewsSection(person),
         isMe ? null : h('div', {}, reportButton({ target_user_id: person.id }, person.name)));
     } catch (error) {

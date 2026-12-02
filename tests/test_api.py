@@ -278,7 +278,8 @@ def test_static_revalidation_and_activity_shell(client):
     shell = client.get("/activities/123")
     assert shell.status_code == 200 and shell.content == client.get("/").content
     assert shell.headers["cache-control"] == "no-cache"
-    assert client.get("/activities/invalid").status_code == 422
+    invalid = client.get("/activities/invalid")  # некоректна пряма адреса — HTML-сторінка «не знайдено»
+    assert invalid.status_code == 404 and invalid.headers["content-type"].startswith("text/html")
     assert client.get("/api/activities/123").status_code == 404
 
 

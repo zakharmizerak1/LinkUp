@@ -7,7 +7,7 @@ import { field, validate, showServerError, formError, submitButton, withBusy } f
 import { loadMore } from '../components/load-more.js';
 import { pageParams, readPage } from '../api/pagination.js';
 import { REPORT_STATUS, REPORT_NEXT } from '../core/social-model.js';
-import { toast } from '../components/toast.js';
+import { toast, toastError } from '../components/toast.js';
 import { loading, doneLoading, errorState, emptyState } from '../components/states.js';
 import { formatShortDate } from '../core/format.js';
 import { activityHref } from '../components/activity-card.js';
@@ -78,8 +78,8 @@ function barChart(title, rows, unit = '') {
 }
 
 /** Діалог «рішення з причиною» для скарг, відгуків і видимості планів (усе пишеться в журнал модерації). */
-function decide({ title, description, choices, onSubmit, done }) {
-  const reason = field({ label: 'Причина', name: 'reason', type: 'textarea', required: true, maxlength: 500, rows: 3, hint: 'Потрапить у журнал модерації.' });
+function decide({ title, description, choices, onSubmit, done, fieldLabel = 'Причина', fieldHint = 'Потрапить у журнал модерації.' }) {
+  const reason = field({ label: fieldLabel, name: 'reason', type: 'textarea', required: true, maxlength: 500, rows: 3, hint: fieldHint });
   const options = choices.length > 1 ? h('fieldset', { class: 'field' }, h('legend', { class: 'field-label' }, 'Рішення'),
     choices.map((c, i) => h('label', { class: 'check-row' }, h('input', { type: 'radio', name: 'choice', value: c.value, checked: i === 0 }), h('span', {}, c.label)))) : null;
   const submit = submitButton('Підтвердити');
@@ -134,6 +134,7 @@ const TABS = [
   { id: 'reviews', label: 'Відгуки' },
   { id: 'plans', label: 'Плани' },
   { id: 'users', label: 'Користувачі' },
+  { id: 'catalog', label: 'Довідники' },
   { id: 'log', label: 'Журнал' },
 ];
 
@@ -218,18 +219,64 @@ const tabRenderers = {
   },
   users(panel) {
     pagedTable(panel, {
-      columns: ['Ім’я', 'Email', 'Роль', 'Створено'],
+      columns: ['Ім’я', 'Email', 'Роль', 'Статус', 'Створено', 'Дії'],
       empty: 'Користувачів ще немає.',
       fetchPage: arrayPage((q) => admin.users(q)),
       row: (u) => h('tr', {}, h('td', {}, h('a', { href: `/people?user=${u.id}` }, u.name)), h('td', {}, u.email),
         h('td', {}, h('span', { class: `badge${u.role === 'admin' ? ' badge-highlight' : ''}` }, u.role === 'admin' ? 'адмін' : 'користувач')),
-        h('td', {}, formatShortDate(u.created_at))),
+        h('td', {}, u.status === 'suspended' ? h('span', { class: 'badge badge-danger' }, 'Заблоковано') : 'Активний'),
+        h('td', {}, formatShortDate(u.created_at)),
+        h('td', {}, u.role === 'admin' || u.id === getState().me?.id ? '—' : h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: () => decide({
+          title: u.status === 'suspended' ? `Відновити ${u.name}?` : `Заблокувати ${u.name}?`,
+          description: u.status === 'suspended' ? 'Людина знову зможе входити.' : 'Усі сесії завершаться, вхід стане неможливим до відновлення.',
+          choices: [{ value: u.status === 'suspended' ? 'active' : 'suspended', label: u.status === 'suspended' ? 'Відновити' : 'Заблокувати' }],
+          onSubmit: (status, reason) => admin.setUserStatus(u.id, status, reason), done: () => tabRenderers.users(panel),
+        }) } }, u.status === 'suspended' ? 'Відновити' : 'Заблокувати'))),
     });
+  },
+  async catalog(panel) {
+    // FR-045: архівація замість видалення — старі звʼязки користувачів і планів лишаються цілісними.
+    loading(panel, 'Завантажуємо довідники', 2);
+    const data = await admin.catalog();
+    doneLoading(panel);
+    const block = (kind, title) => {
+      const name = h('input', { class: 'input', name: 'name', required: true, minlength: 2, maxlength: 80, 'aria-label': `Нове значення: ${title}` });
+      const add = h('form', { class: 'action-row', novalidate: true }, name, h('button', { type: 'submit', class: 'btn btn-secondary btn-sm' }, icon('plus', 'icon icon-sm'), 'Додати'));
+      add.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const value = name.value.trim();
+        if (value.length < 2) { name.focus(); return; }
+        try { await admin.createCatalogItem(kind, value); toast('Додано'); tabRenderers.catalog(panel); } catch (error) { toastError(error.message); }
+      });
+      const row = (item) => {
+        const toggle = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, item.archived ? 'Повернути' : 'Архівувати', h('span', { class: 'visually-hidden' }, `: ${item.name}`));
+        toggle.addEventListener('click', async () => {
+          try { await admin.updateCatalogItem(kind, item.id, { archived: !item.archived }); tabRenderers.catalog(panel); } catch (error) { toastError(error.message); }
+        });
+        const rename = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, icon('pencil', 'icon icon-sm'), 'Перейменувати', h('span', { class: 'visually-hidden' }, `: ${item.name}`));
+        rename.addEventListener('click', () => decide({
+          title: `Перейменувати «${item.name}»`, choices: [{ value: 'x', label: 'Перейменувати' }], fieldLabel: 'Нова назва', fieldHint: 'Від 2 до 80 символів.',
+          onSubmit: (_, value) => admin.updateCatalogItem(kind, item.id, { name: value }), done: () => tabRenderers.catalog(panel),
+        }));
+        return h('tr', {}, h('td', {}, item.name), h('td', {}, item.archived ? h('span', { class: 'badge' }, 'Архів') : 'Активне'), h('td', { class: 'action-row' }, rename, toggle));
+      };
+      return h('section', { class: 'stack' }, h('h2', { class: 'h3' }, title), add,
+        h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, ['Назва', 'Стан', 'Дії'].map((t) => h('th', { scope: 'col' }, t)))), h('tbody', {}, data[kind].map(row)))));
+    };
+    mount(panel, h('div', { class: 'chart-grid' }, block('categories', 'Категорії'), block('interests', 'Інтереси')));
   },
   log(panel) {
     const decisions = h('div', {});
     const legacy = actionsLog();
-    mount(panel, h('div', { class: 'stack' }, h('h2', { class: 'h3' }, 'Рішення модерації'), decisions, legacy.section));
+    const accounts = h('div', {});
+    mount(panel, h('div', { class: 'stack' }, h('h2', { class: 'h3' }, 'Рішення модерації'), decisions, h('h2', { class: 'h3' }, 'Дії з акаунтами'), accounts, legacy.section));
+    pagedTable(accounts, {
+      columns: ['Коли', 'Дія', 'Користувач', 'Причина'],
+      empty: 'Акаунти не блокували.',
+      fetchPage: (offset) => admin.accountActions(pageParams(null, offset)),
+      row: (a) => h('tr', {}, h('td', {}, formatShortDate(a.created_at)), h('td', {}, a.action === 'suspend' ? 'Заблоковано' : 'Відновлено'),
+        h('td', {}, h('a', { href: `/people?user=${a.user_id}` }, `#${a.user_id}`)), h('td', { class: 'cell-wrap' }, a.reason)),
+    });
     pagedTable(decisions, {
       columns: ['Коли', 'Дія', 'Ціль', 'Причина'],
       empty: 'Рішень ще не було.',

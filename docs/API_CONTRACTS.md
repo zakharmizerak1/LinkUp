@@ -176,3 +176,25 @@
 | GET /api/admin/statistics | 200 `{users,activities,completed_activities,registrations,categories,interests,reports}`. Рядки `registrations` мають `{day,count}` (до 30 дат UTC), `categories` — `{id,name,activities,completed}`, `interests` — `{id,name,users}` (до 20). `reports` містить кількість за наявними статусами. |
 
 Review має `id,activity_id,author_id,subject_id,rating,body,created_at,hidden_at`. Report має `id,author_id,target_user_id,target_activity_id,reason,status,created_at`. Помилки зберігають `detail` і `code`. Конфлікти відгуку й скарги використовують `duplicate_review`, `review_not_eligible` і `duplicate_report`. Самооцінювання повертає 422 `self_action`. Для видимих групових подій блокування приховує заборонені ідентифікатори та повідомлення.
+
+## Доповнення 02.12.2026: історія, стрічка, блокування акаунтів і довідники
+
+| Метод і шлях | Доступ | Вхід і відповідь |
+| --- | --- | --- |
+| GET /api/users/{id}/activities | Сесія | FR-012. `limit` 1–50, `offset`. 200 `Page<Activity>` завершених планів, де людина була організатором або підтвердженим учасником. Власник бачить свою історію завжди; інші — лише якщо профіль видимий (завершена анкета, без блокування) і ввімкнено `show_history`, інакше 404. Картки — звичайна проєкція H-01. |
+| GET /api/recommendations/activities | Сесія | FR-026. `limit`, `offset`. 200 `Page<Activity>`: доступні майбутні відкриті плани з улюблених категорій або від організаторів зі спільними інтересами; без власних і тих, куди вже подано заявку. Улюблені категорії — першими. |
+| GET /api/users | Сесія | Додатково `min_match` 1–100 (FR-025): лише люди з 100 × \|A ∩ B\| / \|A ∪ B\| ≥ значення за інтересами, видимими (`show_interests`). |
+| GET /api/activities | Будь-хто | `sort=budget` (FR-020): спершу дешевші, без бюджету — в кінці, далі за часом і ID. |
+| PATCH /api/admin/users/{id}/status | Адміністратор | FR-044 / AUTH-12. `{"status":"suspended"\|"active","reason":"…"}` → 200 `{id,status}`. Блокування відкликає всі сесії. 422 `self_action` для себе, 409 для адміністратора чи того самого статусу, 404 для відсутнього. |
+| GET /api/admin/account-actions | Адміністратор | 200 `Page<{id,actor_id,user_id,action,reason,created_at}>`, `action` — `suspend` або `restore`. |
+| GET /api/admin/catalog | Адміністратор | FR-045. 200 `{categories:[{id,name,archived}], interests:[…]}` разом з архівними. |
+| POST /api/admin/catalog/{categories\|interests} | Адміністратор | `{"name":"…"}` 2–80 символів → 201; 409 для наявної назви. |
+| PATCH /api/admin/catalog/{categories\|interests}/{id} | Адміністратор | `{"name"?, "archived"?}` → 200. Архівне значення зникає з публічних довідників і нових виборів, старі звʼязки зберігаються. |
+
+**Вхід заблокованого акаунта.** `POST /api/auth/login` з правильним паролем для `suspended` повертає 403 `code: account_suspended`; з неправильним — звичайний 401, тож статус не розкривається без пароля. Чинна сесія заблокованого акаунта не автентифікується.
+
+**Довірений пристрій.** Успішні вхід і реєстрація ставлять HttpOnly-cookie `linkup_device` (production — `__Host-linkup_device`) на 180 днів. Браузер із нею не підпадає під загальний ліміт невдалих входів на email; ліміти на пару email+IP та IP діють для всіх.
+
+**Межа списків.** Сумісний режим без параметрів сторінки (`/api/activities`, `/api/my/*`, `/api/chats`) повертає не більше 200 записів. Повні списки — через `paginate=true` або `limit`/`offset`.
+
+**Прямі адреси.** `GET /activities/{id}` з некоректним ID повертає HTML-оболонку зі статусом 404 (сторінка «не знайдено»), а не JSON 422.

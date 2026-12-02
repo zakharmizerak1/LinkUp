@@ -157,6 +157,8 @@ export function peopleParams(filters = {}, offset = 0, limit = 20) {
   const at = timeOrNull(filters.at_time);
   if (at) out.set('at_time', at);
   if (!isBlank(filters.budget) && Number(filters.budget) >= 0) out.set('budget', String(Number(filters.budget)));
+  const match = intOrNull(filters.min_match);
+  if (match !== null && match >= 1 && match <= 100) out.set('min_match', String(match));
   const format = textOrNull(filters.activity_format);
   if (format) out.set('activity_format', format);
   out.set('limit', String(limit));

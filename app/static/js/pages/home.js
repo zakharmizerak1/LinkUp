@@ -1,7 +1,8 @@
 // Головна: Landing для гостя, Home для авторизованого. Лише справжні дані з API — без вигаданих людей і подій.
+import { readPage } from '../api/pagination.js';
 import { h, icon, mount } from '../core/dom.js';
 import { getState } from '../core/store.js';
-import { activities as activitiesApi, my } from '../api/endpoints.js';
+import { activities as activitiesApi, my, feed } from '../api/endpoints.js';
 import { activityCard, activityHref, sortAvailableFirst } from '../components/activity-card.js';
 import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { createPlanButton } from '../components/activity-form.js';
@@ -101,7 +102,9 @@ async function home(container) {
   const load = async () => {
     loading(mine, 'Завантажуємо твої плани', 2);
     try {
-      const [hosted, requests] = await Promise.all([my.activities(), my.requests()]);
+      // Обмежені сторінки замість повних списків: для головної вистачає найближчих 50.
+      const first50 = new URLSearchParams({ limit: '50', offset: '0' });
+      const [hosted, requests] = (await Promise.all([my.activities(first50), my.requests(first50)])).map((d) => readPage(d).items);
       doneLoading(mine);
       const now = Date.now();
       const isUpcoming = (a) => (a.status ?? 'open') === 'open' && (parseApiDate(a.starts_at)?.getTime() ?? 0) > now;
@@ -123,7 +126,28 @@ async function home(container) {
     }
   };
   await load();
+  container.append(feedSection());
   upcoming(container, { title: 'Що ще відбувається' });
+}
+
+/** «Для тебе» (FR-026): плани з улюблених категорій і від організаторів зі спільними інтересами. */
+function feedSection() {
+  const body = h('div', {});
+  const section = h('section', { class: 'section container', 'aria-labelledby': 'feed-title' },
+    h('div', { class: 'section-head' }, h('div', {}, h('h2', { id: 'feed-title' }, 'Для тебе'),
+      h('p', { class: 'muted small' }, 'За твоїми улюбленими категоріями та інтересами. Налаштувати — у профілі.'))), body);
+  const load = async () => {
+    loading(body, 'Підбираємо плани', 3);
+    try {
+      const page = readPage(await feed(new URLSearchParams({ limit: '6', offset: '0' })));
+      doneLoading(body);
+      mount(body, page.items.length
+        ? h('div', { class: 'card-grid' }, page.items.map((a) => activityCard(a, { headingLevel: 'h3' })))
+        : emptyState({ iconName: 'sparkles', title: 'Поки нічого підібрати', text: 'Додай улюблені категорії та інтереси в профілі.', action: h('a', { class: 'btn btn-secondary', href: '/profile' }, 'До профілю'), headingLevel: 'h3' }));
+    } catch (error) { doneLoading(body); mount(body, errorState(error, load, { headingLevel: 'h3' })); }
+  };
+  load();
+  return section;
 }
 
 export const homePage = {

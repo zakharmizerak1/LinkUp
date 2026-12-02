@@ -90,12 +90,12 @@ def test_migration_graph_has_a_single_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0009_engagement"]
+    assert script.get_heads() == ["0010_account_status"]
     merge = script.get_revision("0005_merge_listing_rate_limits")
     assert set(merge.down_revision) == {"0004_listing_indexes", "0004_claude_rate_limits"}
 
 
-@pytest.mark.parametrize("previous_head", ["0004_listing_indexes", "0004_claude_rate_limits", "0005_merge_listing_rate_limits", "0006_social_package", "0008_direct_chats"])
+@pytest.mark.parametrize("previous_head", ["0004_listing_indexes", "0004_claude_rate_limits", "0005_merge_listing_rate_limits", "0006_social_package", "0008_direct_chats", "0009_engagement"])
 def test_postgresql_upgrades_from_either_previous_branch(alembic_config, previous_head):
     """A database deployed from main or from claude/design-security reaches the merged head."""
     config = alembic_config

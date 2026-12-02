@@ -129,7 +129,8 @@ def resolve_session(request: Request, db: Session) -> Auth | None:
     if row is None:
         return None
     user = db.get(User, row["user_id"])
-    if user is None:
+    if user is None or getattr(user, "status", "active") != "active":
+        # Заблокований акаунт (AUTH-12) не автентифікується навіть зі старою сесією.
         return None
     sliding = min(now + SESSION_IDLE, row["issued_at"] + SESSION_ABSOLUTE)
     if sliding - row["expires_at"] > SESSION_TOUCH:
@@ -144,6 +145,37 @@ def _cookie_options() -> dict:
 
 def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(SESSION_COOKIE, token, max_age=int(SESSION_ABSOLUTE.total_seconds()), **_cookie_options())
+
+
+# ---- Довірений пристрій (захист від розподіленого блокування входу власника) ----
+# Після успішного входу браузер отримує HttpOnly-cookie з HMAC(секрет, user_id, nonce). Загальний ліміт
+# невдалих спроб на email (login_email) не застосовується до браузера з такою cookie для цього акаунта:
+# сторонній, хто перебирає паролі з багатьох IP, не може заблокувати власника на його пристрої.
+# Ліміти на пару email+IP і на IP діють для всіх, тож перебір паролів лишається обмеженим.
+DEVICE_COOKIE = "__Host-linkup_device" if PRODUCTION else "linkup_device"
+DEVICE_LIFETIME = timedelta(days=180)
+
+
+def issue_device_token(user_id: int) -> str:
+    nonce = secrets.token_urlsafe(12)
+    mac = hmac.new(_secret(), f"device|{user_id}|{nonce}".encode(), hashlib.sha256).hexdigest()
+    return f"{user_id}.{nonce}.{mac}"
+
+
+def trusted_device(request: Request, user_id: int | None) -> bool:
+    """Чи пред'явив браузер чинну cookie довіреного пристрою саме для цього акаунта."""
+    raw = request.cookies.get(DEVICE_COOKIE)
+    if not raw or user_id is None:
+        return False
+    parts = raw.split(".")
+    if len(parts) != 3 or parts[0] != str(user_id):
+        return False
+    expected = hmac.new(_secret(), f"device|{user_id}|{parts[1]}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, parts[2])
+
+
+def set_device_cookie(response: Response, user_id: int) -> None:
+    response.set_cookie(DEVICE_COOKIE, issue_device_token(user_id), max_age=int(DEVICE_LIFETIME.total_seconds()), **_cookie_options())
 
 
 def clear_session_cookie(response: Response) -> None:

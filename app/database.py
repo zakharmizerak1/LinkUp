@@ -52,6 +52,7 @@ def prepare_sqlite(database_engine=engine):
 
         # Legacy SQLite files are upgraded additively; PostgreSQL uses Alembic.
         columns = {
+            "users": {"status": "VARCHAR(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended'))"},
             "categories": {"archived": "BOOLEAN NOT NULL DEFAULT FALSE"},
             "interests": {"archived": "BOOLEAN NOT NULL DEFAULT FALSE"},
             "user_profiles": {

@@ -360,3 +360,36 @@ def test_production_refuses_to_invent_a_secret(tmp_path):
     assert not (tmp_path / "secret").exists()
     env["LINKUP_ENV"] = "development"
     assert subprocess.run([sys.executable, "-c", "import app.main"], env=env).returncode == 0
+
+
+def test_distributed_guessing_cannot_lock_the_owners_trusted_device(client, monkeypatch):
+    """AUTH-12: exhausting the account-wide bucket from many IPs blocks unknown devices, not the owner."""
+    register(client, "owner@example.com")  # registration marks this browser as a trusted device
+    assert client.cookies.get(security.DEVICE_COOKIE)
+    trusted = client.cookies.get(security.DEVICE_COOKIE)
+    client.cookies.delete(security.DEVICE_COOKIE)
+    monkeypatch.setitem(security.RULES, "login_email", security.Rule(3, 3600))
+    for i in range(3):
+        monkeypatch.setattr(security, "client_ip", lambda request, i=i: f"203.0.113.{i + 1}")
+        assert client.post("/api/auth/login", json={"email": "owner@example.com", "password": "guess"}).status_code == 401
+    monkeypatch.setattr(security, "client_ip", lambda request: "203.0.113.50")
+    blocked = client.post("/api/auth/login", json={"email": "owner@example.com", "password": PASSWORD})
+    assert blocked.status_code == 429, "a new device still hits the account-wide limit"
+    client.cookies.set(security.DEVICE_COOKIE, trusted, domain="testserver.local")
+    assert client.post("/api/auth/login", json={"email": "owner@example.com", "password": PASSWORD}).status_code == 200
+
+
+def test_device_cookie_is_bound_to_one_account(client):
+    register(client, "first@example.com")
+    token = client.cookies.get(security.DEVICE_COOKIE)
+    uid = int(token.split(".")[0])
+
+    class Fake:
+        def __init__(self, value):
+            self.cookies = {security.DEVICE_COOKIE: value}
+
+    assert security.trusted_device(Fake(token), uid)
+    assert not security.trusted_device(Fake(token), uid + 1), "another account's cookie does not bypass its limit"
+    forged = f"{uid}.{token.split('.')[1]}.{'0' * 64}"
+    assert not security.trusted_device(Fake(forged), uid)
+    assert not security.trusted_device(Fake("garbage"), uid)
