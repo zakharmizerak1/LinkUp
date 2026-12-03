@@ -2,7 +2,7 @@
 import { locationPicker } from './leaflet-map.js';
 import { h, icon } from '../core/dom.js';
 import { getState } from '../core/store.js';
-import { activities } from '../api/endpoints.js';
+import { activities, lookups } from '../api/endpoints.js';
 import { openDialog } from './dialog.js';
 import { field, validate, showServerError, formError, submitButton, withBusy, clearErrors } from './form.js';
 import { kyivLocalToUtcIso, toKyivInputValue, kyivParts } from '../core/format.js';
@@ -90,6 +90,16 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
     placeholder: 'Кав’ярня, парк, площа',
     hint: 'Точне місце бачать лише ти й підтверджені учасники. Інші бачать місто. Обирай публічне місце.',
   });
+  // Район публічний (ADR-008): за ним сторонні бачать план на карті й у пошуку поруч, без точної точки.
+  const district = field({
+    label: 'Район Львова', name: 'district_id', type: 'select', optional: true,
+    options: [{ value: '', label: 'Не вказувати' }], value: '',
+    hint: 'Видно всім. Без району план не з’явиться на карті для інших.',
+  });
+  lookups.districts().then((list) => {
+    const select = district.el.querySelector('select');
+    select.append(...(list || []).map((d) => h('option', { value: d.id, selected: d.id === activity?.district_id }, d.name)));
+  }).catch(() => {});
   const startsAt = field({ label: 'Дата й час (за Києвом)', name: 'starts_at', type: 'datetime-local', required: true, min: minLocalNow(), value: activity ? toKyivInputValue(activity.starts_at) : null });
   const capacity = field({
     label: 'Скільки людей разом з тобою', name: 'max_participants', type: 'number', required: true, min: 2, max: 100, inputmode: 'numeric',
@@ -100,6 +110,7 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
   const form = h('form', { class: 'stack', novalidate: true },
     title.el, category.el, description.el,
     h('div', { class: 'field-row' }, city.el, location.el),
+    district.el,
     h('div', { class: 'field-row' }, startsAt.el, capacity.el),
     pointField(activity),
     visibilityField(activity?.visibility),
@@ -127,6 +138,7 @@ export function openActivityForm({ activity = null, onSaved } = {}) {
       location: form.elements.location.value.trim(),
       starts_at: startsIso,
       max_participants: Number(form.elements.max_participants.value),
+      district_id: form.elements.district_id.value ? Number(form.elements.district_id.value) : null,
     };
     payload.visibility = form.querySelector('input[name=visibility]:checked')?.value || 'public';
     const lat = form.elements.latitude.value; const lon = form.elements.longitude.value;

@@ -58,9 +58,8 @@ function schedule(model, { districts = [] }) {
 
 function profile(model) {
   const bio = field({ label: 'Про себе', name: 'bio', type: 'textarea', optional: true, maxlength: 1000, rows: 4, value: model.bio, hint: 'Кілька слів про те, що любиш робити. Не пиши тут телефон, адресу чи email.' });
-  const photo = h('div', { class: 'field' }, h('p', { class: 'field-label' }, 'Фото профілю'),
-    h('p', { class: 'muted small' }, 'Завантаження фото зʼявиться разом із захищеним сховищем зображень. Поки що тебе впізнають за імʼям та ініціалами.'));
-  const el = h('div', { class: 'stack' }, bio.el, photo);
+  // Фото керуються окремим блоком «Фото» (components/photos.js), не цією формою.
+  const el = h('div', { class: 'stack' }, bio.el);
   return { el, read() { model.bio = bio.input.value.trim(); } };
 }
 

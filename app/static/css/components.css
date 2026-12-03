@@ -529,8 +529,8 @@ tr:last-child td { border-bottom: 0; }
   border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); font-weight: 700; font-size: 0.8125rem; }
 .map-pin-approx { background: var(--color-text-muted); }
 .map-pin:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
-.leaflet-interactive.map-area { fill: var(--color-text-muted); fill-opacity: 0.12; stroke: var(--color-text-muted); stroke-width: 1; stroke-dasharray: 4 4; }
-.leaflet-interactive.map-radius-area, path.map-radius-area { fill: var(--color-primary); fill-opacity: 0.06; stroke: var(--color-primary); stroke-width: 1.5; stroke-dasharray: 6 4; }
+path.map-area { fill: var(--color-text-muted); fill-opacity: 0.12; stroke: var(--color-text-muted); stroke-width: 1; stroke-dasharray: 4 4; }
+path.map-radius-area { fill: var(--color-primary); fill-opacity: 0.06; stroke: var(--color-primary); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .map-popup-body { display: grid; gap: var(--space-1); }
 .map-popup-body p { margin: 0; }
 .map-popup-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
