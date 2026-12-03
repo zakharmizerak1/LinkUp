@@ -9,8 +9,9 @@ import { loadMore } from '../components/load-more.js';
 import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { relationActions } from '../components/social-actions.js';
 import { splitFriendships } from '../core/social-model.js';
-import { initials, formatShortDate } from '../core/format.js';
+import { formatShortDate } from '../core/format.js';
 import { signInGate } from './gate.js';
+import { avatarEl } from '../components/photos.js';
 
 const TABS = [
   { id: 'friends', label: 'Друзі', empty: ['users', 'Друзів поки немає', 'Знайди людей зі спільними інтересами й надішли запит.'] },
@@ -47,7 +48,7 @@ export const friendsPage = {
       const draw = () => mount(slot, relationActions({ userId: item.user_id, name, relations, compact: true, onChange: () => { draw(); onChange?.(); } }));
       draw();
       return h('li', { class: 'card person-row' },
-        h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(item.name || '?')),
+        avatarEl(item.name || '?', item.avatar_url),
         h('div', { class: 'stack-xs person-row-main' },
           item.name ? h('a', { href: `/people?user=${item.user_id}` }, item.name) : h('span', { class: 'muted' }, name),
           item.created_at ? h('span', { class: 'muted small' }, `з ${formatShortDate(item.created_at)}`) : null),

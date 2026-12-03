@@ -15,6 +15,7 @@ import { loading, errorState } from '../components/states.js';
 import { toast, toastError } from '../components/toast.js';
 import { brandLogo } from '../components/layout.js';
 import { STEPS, emptyProfile, profileFromServer, validateStep, GENDERS, FORMATS } from '../core/social-model.js';
+import { photoManager } from '../components/photos.js';
 
 /** Кроки → секції форми й тексти. */
 const STEP_CONTENT = {
@@ -128,6 +129,11 @@ export function renderOnboarding(container) {
       submit = submitButton('Створити акаунт');
     } else if (last) {
       extra = [h('h2', { class: 'h3' }, 'Перевір відповіді'), summary()];
+    }
+    if (step.id === 'profile') {
+      // FR-014: аватар можна додати вже в анкеті; гостю — після створення акаунта (потрібен вхід).
+      extra.unshift(me ? photoManager({ name: model.name || me.name, avatarOnly: true })
+        : h('p', { class: 'muted small' }, 'Аватар і фото можна буде додати в профілі одразу після реєстрації.'));
       submit = submitButton('Зберегти анкету');
     }
     const form = h('form', { class: 'stack step-panel', novalidate: true },

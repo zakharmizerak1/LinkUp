@@ -25,6 +25,7 @@ from .api_errors import ApiError
 from .social_api import ActivityFormat, social_router
 from .profiles import read_profile
 from .engagement_api import engagement_router
+from .photos import photos_router
 from .notifications import activity_members, notify
 from .social_visibility import exact_location_allowed, group_chat_allowed, visible_activity, visible_profile_ids, without_block
 from .models import user_interests, user_preferred_categories
@@ -105,11 +106,15 @@ async def security_headers(request:Request,call_next):
     # Геолокація лише для власного джерела й лише за явною дією користувача (браузер питає дозвіл); стороннім фреймам заборонено.
     response.headers["Permissions-Policy"]="camera=(), microphone=(), geolocation=(self)"
     if request.url.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
+        # Відповідь може задати власну політику (фото: private, no-cache + ETag); інакше — no-store.
+        response.headers.setdefault("Cache-Control", "no-store")
     elif request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
-    response.headers["Content-Security-Policy"]="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"
+    response.headers.setdefault("Content-Security-Policy", CSP)
     return response
+CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"
+
+
 def load_secret():
     configured=os.getenv("LINKUP_SECRET")
     if configured:
@@ -151,6 +156,7 @@ def admin_user(user:User=Depends(current_user)) -> User:
 
 app.include_router(engagement_router(current_user, admin_user))
 app.include_router(account_recovery.router)
+app.include_router(photos_router(current_user))
 
 
 def trim_text(value):

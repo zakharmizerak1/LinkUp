@@ -50,7 +50,9 @@ export async function api(path, { method = 'GET', body, key, signal, retried = f
     inflight.set(key, controller);
   }
   const headers = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // Файл (Blob/File) іде сирими байтами з його типом (фото профілю), решта — JSON.
+  const raw = typeof Blob !== 'undefined' && body instanceof Blob;
+  if (body !== undefined) headers['Content-Type'] = raw ? (body.type || 'application/octet-stream') : 'application/json';
   if (UNSAFE.has(upper)) {
     const csrf = csrfToken();
     if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -65,7 +67,7 @@ export async function api(path, { method = 'GET', body, key, signal, retried = f
       headers,
       credentials: 'same-origin',
       cache: 'no-store',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       signal: controller?.signal || signal,
     });
   } catch (error) {

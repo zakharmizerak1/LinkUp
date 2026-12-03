@@ -338,7 +338,7 @@ def test_integrated_profiles_friendship_and_direct_chat(client):
     assert owner_profile["gender"] == "other" and owner_profile["preferences"]["activity_format"] == "mixed"
     card = client.get(f"/api/users/{friend_id}", headers=host).json()
     assert card == {"id": friend_id, "name": "Friend Person", "bio": "", "age": None, "district_id": None,
-                    "review_count": 0, "average_rating": None}
+                    "review_count": 0, "average_rating": None, "avatar_url": None}
     assert client.get("/api/users?q=Friend&interest_ids=1", headers=host).json()["items"] == [
         {k: v for k, v in card.items() if k not in {"review_count", "average_rating"}}]
     assert client.get("/api/recommendations/users", headers=host).json()["items"][0]["match_percent"] == 100

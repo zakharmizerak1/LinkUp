@@ -12,10 +12,11 @@ import { loadMore } from '../components/load-more.js';
 import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
 import { field, chipGroup, checkedIds } from '../components/form.js';
 import { relationActions, loadRelations, reportButton } from '../components/social-actions.js';
-import { initials, count } from '../core/format.js';
+import { count } from '../core/format.js';
 import { peopleParams, FORMATS, ratingSummary } from '../core/social-model.js';
 import { formatShortDate } from '../core/format.js';
 import { signInGate } from './gate.js';
+import { avatarEl, galleryFor } from '../components/photos.js';
 
 const positiveInt = (v) => (/^[1-9]\d{0,9}$/.test(v || '') ? Number(v) : null);
 const districtName = (lookups, id) => lookups?.districts?.find((d) => d.id === id)?.name;
@@ -91,7 +92,7 @@ function personCard(person, ctx) {
   const meta = personMeta(person, ctx.lookups);
   return h('li', { class: 'card person-card' },
     h('div', { class: 'person-card-head' },
-      h('span', { class: 'avatar', 'aria-hidden': 'true' }, initials(person.name)),
+      avatarEl(person.name, person.avatar_url),
       h('div', { class: 'stack-xs' },
         h('h3', { class: 'h4' }, h('a', { href: `/people?user=${person.id}` }, person.name)),
         meta ? h('p', { class: 'muted small' }, meta) : null)),
@@ -253,12 +254,13 @@ function renderPerson(container, id) {
       const meta = personMeta(person, lookups);
       mount(root,
         h('div', { class: 'page-head profile-head' },
-          h('span', { class: 'avatar avatar-lg', 'aria-hidden': 'true' }, initials(person.name)),
+          avatarEl(person.name, person.avatar_url, 'lg'),
           h('div', { class: 'stack-xs' }, h('h1', { id: 'person-title' }, person.name), meta ? h('p', { class: 'muted' }, meta) : null,
             ratingSummary(person) ? h('p', { class: 'rating-badge' }, `★ ${ratingSummary(person)}`) : null)),
         isMe ? h('p', { class: 'alert alert-info' }, 'Так твій профіль бачать інші користувачі.') : null,
         person.bio ? h('section', { class: 'stack', 'aria-labelledby': 'bio-title' }, h('h2', { id: 'bio-title', class: 'h3' }, 'Про себе'), h('p', {}, person.bio)) : null,
         interests.length ? h('section', { class: 'stack', 'aria-labelledby': 'int-title' }, h('h2', { id: 'int-title', class: 'h3' }, 'Інтереси'), h('ul', { class: 'tag-list', role: 'list' }, interests.map((n) => h('li', { class: 'badge' }, n)))) : null,
+        galleryFor(person.id),
         actions,
         historySection(person),
         reviewsSection(person),

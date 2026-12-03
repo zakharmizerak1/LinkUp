@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Select, and_, case, func, or_, select, true
 from sqlalchemy.orm import Session
 
-from .models import (
+from .models import (profile_photos, 
     Category, Interest, User, user_goals, user_interests, user_preferences,
     user_preferred_categories, user_profiles,
 )
@@ -70,6 +70,9 @@ def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
         User.id, User.name, User.bio,
         case((profile.show_age.is_(True), profile.birth_date), else_=None).label("visible_birth_date"),
         case((profile.show_district.is_(True), preferences.district_id), else_=None).label("district_id"),
+        # FR-014: аватар — частина картки, видимої тим самим правилам; галерея — окремо й лише з show_photos.
+        select(profile_photos.c.id).where(profile_photos.c.user_id == User.id, profile_photos.c.kind == "avatar")
+        .correlate(User).scalar_subquery().label("avatar_id"),
     ).join(user_profiles, profile.user_id == User.id).outerjoin(
         user_preferences, preferences.user_id == User.id
     ).where(true() if include_viewer else User.id != viewer_id, User.id.in_(visible_profile_ids(viewer_id)))
@@ -124,6 +127,7 @@ def search_people(db: Session, viewer_id: int, criteria: PeopleSearch, *,
     for row in rows[:criteria.limit]:
         birthday = row["visible_birth_date"]
         items.append({"id": row["id"], "name": row["name"], "bio": row["bio"], "district_id": row["district_id"],
+                      "avatar_url": f"/api/photos/{row['avatar_id']}?size=thumb" if row["avatar_id"] else None,
                       "age": _age_on(birthday, today) if birthday is not None and birthday <= today else None})
     return {"items": items, "next_offset": criteria.offset + criteria.limit if len(rows) > criteria.limit else None}
 

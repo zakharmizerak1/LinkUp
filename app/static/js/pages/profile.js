@@ -8,13 +8,13 @@ import { persistProfile, loadLookups } from '../api/profile.js';
 import { clearSession } from '../core/session.js';
 import { navigate } from '../core/router.js';
 import { confirmDialog } from '../components/dialog.js';
-import { initials } from '../core/format.js';
 import { field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
 import { buildSections } from '../components/profile-sections.js';
 import { loading, errorState } from '../components/states.js';
 import { toast, toastError } from '../components/toast.js';
 import { signInGate } from './gate.js';
 import { profileFromServer, validateStep, ageOn } from '../core/social-model.js';
+import { avatarEl, photoManager } from '../components/photos.js';
 
 const GROUPS = [
   { id: 'main', title: 'Основне', sections: ['about', 'profile'], steps: ['about', 'profile'] },
@@ -31,14 +31,16 @@ export const profilePage = {
     const model = profileFromServer(me);
     const age = ageOn(model.birth_date);
     const body = h('div', { class: 'stack' });
+    const headAvatar = h('span', {}, avatarEl(me.name, null, 'lg'));
+    const photos = photoManager({ name: me.name, onAvatar: (photo) => headAvatar.replaceChildren(avatarEl(me.name, photo?.thumb_url, 'lg')) });
     container.append(h('section', { class: 'page container-narrow', 'aria-labelledby': 'profile-title' },
       h('div', { class: 'page-head profile-head' },
-        h('span', { class: 'avatar avatar-lg', 'aria-hidden': 'true' }, initials(me.name)),
+        headAvatar,
         h('div', {}, h('h1', { id: 'profile-title' }, me.name),
           h('p', {}, age !== null ? `${age} р. · ` : '', 'Що бачать інші, налаштовується в розділі «Приватність». Email бачиш лише ти.'),
           h('a', { class: 'btn btn-ghost btn-sm', href: `/people?user=${me.id}` }, 'Як мене бачать інші'))),
       model.onboarding_completed ? null : h('p', { class: 'alert alert-info' }, 'Анкету ще не завершено: без неї тебе не знайдуть у пошуку людей. ', h('a', { href: '/welcome' }, 'Пройти анкету')),
-      body, securityPanel()));
+      photos, body, securityPanel()));
 
     const sectionForm = (group, lookups) => {
       const sections = buildSections(group.sections, model, lookups);

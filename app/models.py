@@ -263,3 +263,24 @@ account_actions = Table(
     Index("ix_account_actions_user", "user_id", "created_at"),
     Index("ix_account_actions_created", "created_at", "id"),
 )
+
+
+# FR-014 / Q03: аватар і до п'яти фото галереї. Межу кількості гарантує БД: позиції 0..4 і UNIQUE.
+profile_photos = Table(
+    "profile_photos", Base.metadata,
+    Column("id", Integer, primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("kind", String(8), nullable=False),
+    Column("position", Integer, nullable=False),
+    Column("storage_key", String(32), nullable=False, unique=True),
+    Column("width", Integer, nullable=False),
+    Column("height", Integer, nullable=False),
+    Column("byte_size", Integer, nullable=False),
+    Column("created_at", UTCDateTime(), nullable=False),
+    UniqueConstraint("user_id", "kind", "position", name="uq_profile_photos_slot"),
+    CheckConstraint("(kind = 'avatar' AND position = 0) OR (kind = 'gallery' AND position BETWEEN 0 AND 4)",
+                    name="ck_profile_photos_slot"),
+    CheckConstraint("width BETWEEN 1 AND 4096 AND height BETWEEN 1 AND 4096 AND byte_size BETWEEN 1 AND 16777216",
+                    name="ck_profile_photos_size"),
+    CheckConstraint("length(storage_key) = 32", name="ck_profile_photos_key"),
+)

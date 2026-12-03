@@ -161,3 +161,13 @@ export const reports = {
   create: (data) => api('/reports', json('POST', data)),
   mine: (params) => api(withQuery('/me/reports', params)),
 };
+
+/** FR-014: фото профілю. Файл надсилається сирими байтами; сервер перевіряє вміст і перекодовує у WebP. */
+export const photos = {
+  mine: () => api('/me/photos'),
+  ofUser: (userId) => api(`/users/${encodeURIComponent(userId)}/photos`),
+  uploadAvatar: (file) => api('/me/photos/avatar', { method: 'POST', body: file }),
+  upload: (file) => api('/me/photos', { method: 'POST', body: file }),
+  remove: (id) => api(`/me/photos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  reorder: (ids) => api('/me/photos/order', json('PUT', { ids })),
+};

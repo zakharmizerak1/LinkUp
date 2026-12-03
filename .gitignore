@@ -37,3 +37,6 @@ htmlcov/
 
 # Impeccable settings and hook consent for this machine
 /.impeccable/*.local.json
+
+# Uploaded profile photos (LINKUP_MEDIA_DIR); never commit user files
+/media/

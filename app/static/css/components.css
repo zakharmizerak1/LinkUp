@@ -492,3 +492,19 @@ tr:last-child td { border-bottom: 0; }
 .check-mail .btn-block { width: 100%; }
 .icon.spin { animation: spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .icon.spin { animation: none; } }
+
+/* Фото профілю (FR-014) */
+.avatar { overflow: hidden; }
+.avatar > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.avatar-xl { --size: 5.5rem; }
+.row-wrap { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.photo-avatar-row { display: flex; gap: var(--space-4); align-items: center; }
+.photo-gallery-head { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; align-items: flex-start; }
+.photo-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+.photo-tile { position: relative; border-radius: var(--radius-md, 12px); overflow: hidden; background: var(--color-surface-2, #f1efec); aspect-ratio: 1; }
+.photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-tile a { display: block; height: 100%; }
+.photo-tile a:focus-visible { outline: 3px solid var(--color-focus, var(--color-primary)); outline-offset: -3px; }
+.photo-tile-actions { position: absolute; inset: auto 0 0 0; display: flex; justify-content: center; gap: var(--space-1); padding: var(--space-1); background: color-mix(in srgb, var(--color-surface) 88%, transparent); }
+.photo-tile-actions .btn[disabled] { opacity: 0.35; }
+@media (max-width: 480px) { .photo-avatar-row { align-items: flex-start; } }

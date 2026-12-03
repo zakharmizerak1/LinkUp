@@ -128,7 +128,7 @@ def test_search_is_internal_and_respects_filter_visibility(db, people):
                                 group_size=4, at_time="00:30", budget="120.00", activity_format="outdoors")
         result = search_people(db, viewer, criteria, allowed_user_ids=allowed, today=today)
         assert result == {"items": [{"id": visible, "name": "Олена _фото%", "bio": "Прогулянки",
-                                     "district_id": 1, "age": 26}], "next_offset": None}
+                                     "district_id": 1, "age": 26, "avatar_url": None}], "next_offset": None}
         assert not search_people(
             db, viewer, PeopleSearch(age_min=26), allowed_user_ids=allowed, today=date(2026, 2, 28)
         )["items"]
