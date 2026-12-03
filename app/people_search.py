@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Select, and_, case, func, or_, select, true
 from sqlalchemy.orm import Session
 
-from .models import (profile_photos, 
+from .models import (profile_photos,
     Category, Interest, User, user_goals, user_interests, user_preferences,
     user_preferred_categories, user_profiles,
 )
