@@ -16,7 +16,12 @@ import { renderActivity } from './activity.js';
 import { loadMore } from '../components/load-more.js';
 import { pageParams, readPage } from '../api/pagination.js';
 import { nearbyParams, formatDistance, LVIV_CENTER, RADIUS_STEPS } from '../core/social-model.js';
-import { activityMap } from '../components/activity-map.js';
+import { schematicMap } from '../components/activity-map.js';
+import { interactiveMap } from '../components/leaflet-map.js';
+import { searchHistoryPanel } from '../components/search-history.js';
+
+// Leaflet із резервною SVG-схемою (без тайлів, офлайн, помилка завантаження).
+const activityMap = (options) => interactiveMap({ ...options, fallback: () => schematicMap(options) });
 
 /** Центр для карти — з тим самим округленням, що й у запиті (~100 м), щоб точна позиція не потрапляла в DOM. */
 const roundedCenter = (c) => ({ lat: Number(c.lat.toFixed(3)), lon: Number(c.lon.toFixed(3)) });
@@ -27,7 +32,7 @@ import { formatDate, formatTime } from '../core/format.js';
  * Геолокація запитується лише після натискання кнопки (Permissions-Policy: geolocation=(self)); ручне введення
  * координат лишається. Центр округлюється до ~100 м і не пишеться в URL; сервер прибирає його з журналу доступу.
  */
-function nearbyPanel({ results, status, onExit }) {
+function nearbyPanel({ results, status, onExit, onSearch }) {
   let center = null;
   const centerText = h('p', { class: 'muted small', role: 'status' }, 'Центр пошуку не обрано.');
   const setCenter = (lat, lon, label) => { center = { lat, lon }; centerText.textContent = `Центр: ${label}.`; };
@@ -66,7 +71,8 @@ function nearbyPanel({ results, status, onExit }) {
   const row = (a) => h('li', { class: 'card nearby-item' },
     h('div', { class: 'stack-xs' }, h('h2', { class: 'h4' }, h('a', { href: activityHref(a.id) }, a.title)),
       h('p', { class: 'muted small' }, `${formatDate(a.starts_at)}, ${formatTime(a.starts_at)}`)),
-    h('span', { class: 'badge badge-primary' }, formatDistance(a.distance_km)));
+    h('span', { class: 'badge badge-primary', title: a.distance_approximate ? 'Відстань до центру району плану' : null },
+      `${a.distance_approximate ? '≈ ' : ''}${formatDistance(a.distance_km)}`));
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -74,6 +80,7 @@ function nearbyPanel({ results, status, onExit }) {
     const km = radius.value;
     if (!center || !nearbyParams({ ...center, radius_km: km })) { centerText.textContent = 'Обери центр: своє розташування, центр Львова або коректні координати.'; return; }
     const fetchPage = (offset) => activitiesApi.list(nearbyParams({ ...center, radius_km: km }, offset), 'explore');
+    onSearch?.(km); // в історію йде лише радіус, без центру
     const back = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', on: { click: onExit } }, 'Повернутися до каталогу');
     loading(results, 'Шукаємо поруч', 3);
     status.textContent = 'Шукаємо поруч…';
@@ -90,7 +97,7 @@ function nearbyPanel({ results, status, onExit }) {
       more.setNext(first.next);
       status.textContent = first.items.length ? `Плани в радіусі ${km} км` : '';
       mount(results, first.items.length ? h('div', { class: 'stack' }, back, mapSlot, list, more.node)
-        : h('div', { class: 'stack' }, emptyState({ iconName: 'map-pin', title: `У радіусі ${km} км планів немає`, text: 'Тут показуються лише плани з точним місцем, доступним тобі: твої та ті, де тебе підтвердили. Збільш радіус або подивись увесь каталог.' }), back));
+        : h('div', { class: 'stack' }, emptyState({ iconName: 'map-pin', title: `У радіусі ${km} км планів немає`, text: 'Сторонні плани шукаються за центром їхнього району, власні й підтверджені — за точною точкою. Збільш радіус або подивись увесь каталог.' }), back));
     } catch (error) {
       if (isAborted(error)) return;
       doneLoading(results);
@@ -169,6 +176,20 @@ function renderList(container, query) {
   wide.addEventListener('change', () => { placeFields(); updateSummary(); });
 
   const reset = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, 'Скинути фільтри');
+  // FR-022: повторення пошуку з історії — заповнюємо поля й шукаємо знову.
+  const historyPanel = getState().me ? searchHistoryPanel({ kind: 'activities', onApply: (params) => {
+    form.reset();
+    searchInput.value = params.q || ''; cityInput.value = params.city || '';
+    categorySelect.value = params.category_id ? String(params.category_id) : '';
+    fromInput.value = params.from || ''; toInput.value = params.to || '';
+    spots.checked = params.spots === '1'; form.elements.sort.value = params.sort || '';
+    details.open = Boolean(params.from || params.to || params.spots || params.sort);
+    apply({ immediate: true });
+    if (params.radius_km) { // центр не зберігається: відкриваємо «Поруч зі мною» з тим самим радіусом
+      const near = document.getElementById('near-radius');
+      if (near) { near.value = String(params.radius_km); near.closest('details').open = true; near.focus(); }
+    }
+  } }) : null;
 
   container.append(h('section', { class: 'page container', 'aria-labelledby': 'explore-title' },
     h('div', { class: 'page-head' },
@@ -176,7 +197,8 @@ function renderList(container, query) {
         h('p', {}, 'Обирай за настроєм, датою чи категорією. Повні плани стоять наприкінці списку.')),
       getState().me ? createPlanButton((a) => navigate(activityHref(a.id)), { className: 'btn btn-primary page-create' }) : null),
     form,
-    nearbyPanel({ results, status, onExit: () => load(readForm()) }),
+    nearbyPanel({ results, status, onExit: () => load(readForm()), onSearch: (km) => historyPanel?.record({ radius_km: km }) }),
+    historyPanel,
     h('div', { class: 'results-bar' }, status, reset),
     results));
 
@@ -236,9 +258,15 @@ function renderList(container, query) {
       mount(results, errorState(error, () => load(params)));
     }
   };
-  const apply = () => { const params = readForm(); updateQuery(params); updateSummary(); load(params); };
+  // Запис в історію — лише після того, як пошук «устоявся» (не кожна набрана літера).
+  let recordTimer = null;
+  const apply = ({ immediate = false } = {}) => {
+    const params = readForm(); updateQuery(params); updateSummary(); load(params);
+    clearTimeout(recordTimer);
+    recordTimer = setTimeout(() => historyPanel?.record(Object.fromEntries(params)), immediate ? 0 : 1500);
+  };
 
-  form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); apply(); announce('Результати оновлено'); });
+  form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); apply({ immediate: true }); announce('Результати оновлено'); });
   form.addEventListener('input', (e) => { if (e.target.matches('input[type=search], #city')) { clearTimeout(timer); timer = setTimeout(apply, 300); } });
   form.addEventListener('change', (e) => { if (e.target.matches('select, input[type=date], input[type=checkbox]')) apply(); });
   reset.addEventListener('click', () => { form.reset(); for (const el of form.elements) if ('value' in el && el.type !== 'checkbox' && el.type !== 'submit') el.value = ''; spots.checked = false; apply(); searchInput.focus(); });
@@ -246,7 +274,7 @@ function renderList(container, query) {
   window.addEventListener('linkup:activity-saved', onSaved);
 
   load(query);
-  return () => { clearTimeout(timer); window.removeEventListener('linkup:activity-saved', onSaved); wide.removeEventListener('change', placeFields); };
+  return () => { clearTimeout(timer); clearTimeout(recordTimer); window.removeEventListener('linkup:activity-saved', onSaved); wide.removeEventListener('change', placeFields); };
 }
 
 export const explorePage = {

@@ -142,7 +142,20 @@ districts = Table(
     "districts", Base.metadata,
     Column("id", Integer, primary_key=True),
     Column("name", String(80), nullable=False, unique=True),
+    # FR-029: публічний приблизний центр району. Стороннім карта й радіусний пошук показують план
+    # лише на рівні району (район уже публічний за ADR-008), точні координати — тільки учасникам.
+    Column("center_lat", Float(53)),
+    Column("center_lon", Float(53)),
+    CheckConstraint("(center_lat IS NULL AND center_lon IS NULL) OR (center_lat BETWEEN -90 AND 90 AND center_lon BETWEEN -180 AND 180)",
+                    name="ck_districts_center"),
 )
+
+DISTRICT_CENTERS = {
+    # Приблизні загальновідомі центри районів Львова (публічні дані, не адреси планів).
+    "Галицький": (49.841, 24.031), "Залізничний": (49.835, 23.970), "Личаківський": (49.837, 24.070),
+    "Сихівський": (49.795, 24.055), "Франківський": (49.820, 24.005), "Шевченківський": (49.865, 24.020),
+}
+
 
 goals = Table(
     "goals", Base.metadata,
@@ -165,6 +178,8 @@ user_profiles = Table(
     Column("show_goals", Boolean, nullable=False, server_default=text("false")),
     Column("show_preferences", Boolean, nullable=False, server_default=text("false")),
     Column("show_photos", Boolean, nullable=False, server_default=text("false")),
+    # FR-022: історія пошуку лише за явною згодою; новий акаунт — вимкнено.
+    Column("search_history_enabled", Boolean, nullable=False, server_default=text("false")),
     CheckConstraint("NOT onboarding_completed OR birth_date IS NOT NULL", name="ck_profiles_completed_birth_date"),
 )
 
@@ -283,4 +298,19 @@ profile_photos = Table(
     CheckConstraint("width BETWEEN 1 AND 4096 AND height BETWEEN 1 AND 4096 AND byte_size BETWEEN 1 AND 16777216",
                     name="ck_profile_photos_size"),
     CheckConstraint("length(storage_key) = 32", name="ck_profile_photos_key"),
+)
+
+
+# FR-022: останні пошуки власника. Критерії — канонічний JSON без координат; UNIQUE дає дедуплікацію.
+search_history = Table(
+    "search_history", Base.metadata,
+    Column("id", Integer, primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("criteria", Text, nullable=False),
+    Column("created_at", UTCDateTime(), nullable=False),
+    UniqueConstraint("user_id", "kind", "criteria", name="uq_search_history_criteria"),
+    CheckConstraint("kind IN ('people','activities')", name="ck_search_history_kind"),
+    CheckConstraint("length(criteria) BETWEEN 2 AND 2000", name="ck_search_history_criteria"),
+    Index("ix_search_history_recent", "user_id", "kind", "created_at"),
 )

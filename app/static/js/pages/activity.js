@@ -13,7 +13,8 @@ import { isAborted } from '../api/client.js';
 import { loading, doneLoading, errorState, emptyState } from '../components/states.js';
 import { canSeeDetails, spotsLabel, activityHref } from '../components/activity-card.js';
 import { openActivityForm } from '../components/activity-form.js';
-import { activityMap } from '../components/activity-map.js';
+import { schematicMap } from '../components/activity-map.js';
+import { meetingPointMap } from '../components/leaflet-map.js';
 import { confirmDialog } from '../components/dialog.js';
 import { toast, toastError } from '../components/toast.js';
 import { field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
@@ -284,7 +285,7 @@ export function renderActivity(container, id) {
             metaRow('map-pin', 'Місце', insider && activity.location ? `${activity.city} · ${activity.location}` : activity.city),
             metaRow('users', 'Учасники', `${count(activity.participant_count, ['учасник', 'учасники', 'учасників'])} з ${activity.max_participants}${spots ? ` · ${spots.toLowerCase()}` : ''}`)),
           !insider ? h('p', { class: 'muted small' }, icon('lock', 'icon icon-sm inline-icon'), 'Точне місце зустрічі й імена учасників бачать організатор і підтверджені учасники.') : null,
-          insider && Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude) ? activityMap({ items: [activity], title: 'Точка зустрічі' }) : null,
+          insider && Number.isFinite(activity.latitude) && Number.isFinite(activity.longitude) ? meetingPointMap({ activity, fallback: () => schematicMap({ items: [activity], title: 'Точка зустрічі' }) }) : null,
           me && insider && activity.status === 'completed' ? reviewPanel(activity, me) : null,
           activity.description ? h('section', { class: 'stack', 'aria-labelledby': 'about-title' }, h('h2', { id: 'about-title', class: 'h3' }, 'Про план'), h('p', { class: 'activity-desc' }, activity.description)) : null,
           h('section', { class: 'stack', 'aria-labelledby': 'people-title' },

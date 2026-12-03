@@ -171,3 +171,12 @@ export const photos = {
   remove: (id) => api(`/me/photos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   reorder: (ids) => api('/me/photos/order', json('PUT', { ids })),
 };
+
+/** FR-022: історія пошуку власника (вимкнена за замовчуванням). kind = people | activities. */
+export const history = {
+  list: (kind) => api(withQuery('/me/search-history', new URLSearchParams(kind ? { kind } : {}))),
+  record: (kind, params) => api('/me/search-history', json('POST', { kind, params })),
+  remove: (id) => api(`/me/search-history/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  clear: (kind) => api(withQuery('/me/search-history', new URLSearchParams(kind ? { kind } : {})), { method: 'DELETE' }),
+  settings: (enabled) => api('/me/search-history/settings', json('PUT', { enabled })),
+};

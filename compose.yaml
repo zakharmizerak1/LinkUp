@@ -47,6 +47,7 @@ services:
       LINKUP_MEDIA_DIR: /data/media
       LINKUP_MAP_TILE_URL: "${LINKUP_MAP_TILE_URL:-}"
       LINKUP_MAP_ATTRIBUTION: "${LINKUP_MAP_ATTRIBUTION:-}"
+      LINKUP_MAP_ATTRIBUTION_URL: "${LINKUP_MAP_ATTRIBUTION_URL:-}"
     volumes:
       - media:/data/media
     ports:

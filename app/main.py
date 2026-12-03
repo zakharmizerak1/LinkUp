@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, false, select, func, or_, update
+from sqlalchemy import and_, case, false, select, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from .database import engine, get_db, naive_utc, prepare_sqlite, utc_isoformat, utc_now
@@ -26,6 +26,7 @@ from .social_api import ActivityFormat, social_router
 from .profiles import read_profile
 from .engagement_api import engagement_router
 from .photos import photos_router
+from .search_history import history_router
 from .notifications import activity_members, notify
 from .social_visibility import exact_location_allowed, group_chat_allowed, visible_activity, visible_profile_ids, without_block
 from .models import user_interests, user_preferred_categories
@@ -112,7 +113,26 @@ async def security_headers(request:Request,call_next):
         response.headers["Cache-Control"] = "no-cache"
     response.headers.setdefault("Content-Security-Policy", CSP)
     return response
-CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'"
+def _map_tiles() -> tuple[str | None, str | None]:
+    """FR-029: постачальник тайлів налаштовується. Порожньо — OpenStreetMap (безкоштовно, з атрибуцією,
+    за правилами https://operations.osmfoundation.org/policies/tiles/); "off" — карта без підкладки."""
+    url = os.getenv("LINKUP_MAP_TILE_URL", "").strip() or "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    if url.lower() == "off":
+        return None, None
+    if not re.fullmatch(r"https://[A-Za-z0-9.{}-]+(:\d+)?/[A-Za-z0-9_./{}@-]*", url) or not all(k in url for k in ("{z}", "{x}", "{y}")):
+        raise RuntimeError("LINKUP_MAP_TILE_URL must be an https:// template with {z}, {x} and {y}")
+    host = url.split("/")[2].replace("{s}", "*")
+    if "{" in host:
+        raise RuntimeError("LINKUP_MAP_TILE_URL host may only use the {s} placeholder")
+    return url, f"https://{host}"
+
+
+MAP_TILE_URL, MAP_TILE_ORIGIN = _map_tiles()
+MAP_ATTRIBUTION = os.getenv("LINKUP_MAP_ATTRIBUTION", "").strip() or "© OpenStreetMap contributors"
+MAP_ATTRIBUTION_URL = os.getenv("LINKUP_MAP_ATTRIBUTION_URL", "").strip() or "https://www.openstreetmap.org/copyright"
+# Підкладка — єдине стороннє джерело, лише для зображень; скрипти, стилі й запити лишаються 'self'.
+CSP = ("default-src 'self'; img-src 'self' data:" + (f" {MAP_TILE_ORIGIN}" if MAP_TILE_ORIGIN else "") +
+       "; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; frame-ancestors 'none'")
 
 
 def load_secret():
@@ -157,6 +177,7 @@ def admin_user(user:User=Depends(current_user)) -> User:
 app.include_router(engagement_router(current_user, admin_user))
 app.include_router(account_recovery.router)
 app.include_router(photos_router(current_user))
+app.include_router(history_router(current_user))
 
 
 def trim_text(value):
@@ -320,6 +341,16 @@ def _serialize_activity(a, requests, viewer_id, full, privileged, allowed):
 
 @app.get("/api/health")
 def health(): return {"status":"ok"}
+
+
+@app.get("/api/map/config")
+def map_config():
+    """Налаштування підкладки для Leaflet. tiles = null — резервний режим без сторонніх запитів."""
+    tiles = None if MAP_TILE_URL is None else {
+        "url": MAP_TILE_URL, "attribution": MAP_ATTRIBUTION, "attribution_url": MAP_ATTRIBUTION_URL, "max_zoom": 19,
+    }
+    # Точну точку зустрічі учасники бачать на карті не ближче за цей масштаб (тайли розкривають область огляду).
+    return {"tiles": tiles, "private_max_zoom": 16}
 
 def start_session(response: Response, request: Request, db: Session, user: User) -> None:
     """Rotate: revoke whatever session the browser presented, then issue a fresh one (no fixation)."""
@@ -499,11 +530,16 @@ def list_activities(
             raise HTTPException(422, "Потрібні lat, lon та radius_km")
         if viewer is None:
             raise HTTPException(401, "Потрібна авторизація")
-        allowed = exact_location_allowed(viewer.id)
-        distance = case((allowed, func.distance_km(lat, lon, Activity.latitude, Activity.longitude)))
-        stmt = stmt.add_columns(distance.label("distance_km")).where(
-            allowed, Activity.latitude.is_not(None), Activity.longitude.is_not(None), distance <= radius_km,
-        )
+        # Точна точка — лише тим, кому дозволено (H-01); стороннім — публічний центр району плану.
+        # Так радіусний пошук не дає змоги трилатерацією вирахувати приватні координати.
+        exact = and_(exact_location_allowed(viewer.id), Activity.latitude.is_not(None), Activity.longitude.is_not(None))
+        area = districts.alias("geo_district")
+        point_lat = case((exact, Activity.latitude), else_=area.c.center_lat)
+        point_lon = case((exact, Activity.longitude), else_=area.c.center_lon)
+        distance = func.distance_km(lat, lon, point_lat, point_lon)
+        stmt = stmt.outerjoin(area, area.c.id == Activity.district_id).add_columns(
+            distance.label("distance_km"), case((exact, True), else_=False).label("exact_point"),
+        ).where(point_lat.is_not(None), point_lon.is_not(None), distance <= radius_km)
         if sort == "distance":
             stmt = stmt.order_by(distance)
         page = ListPage(True, page.limit, page.offset)
@@ -535,8 +571,9 @@ def list_activities(
 
         def serialize_geo(items):
             cards = activity_items([row[0] for row in items], db, viewer_id)
-            return [dict(card, distance_km=row.distance_km) for row, card in zip(items, cards)
-                    if card is not None and card["details_visible"]]
+            return [dict(card, distance_km=round(row.distance_km, 1) if row.exact_point else round(row.distance_km * 2) / 2,
+                         distance_approximate=not row.exact_point)
+                    for row, card in zip(items, cards) if card is not None]
 
         return page.respond(rows, serialize_geo)
     rows = db.scalars(page.apply(stmt)).all()

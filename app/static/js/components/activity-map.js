@@ -21,7 +21,7 @@ const svg = (tag, attrs = {}, ...children) => {
  * activityMap({ items, center?, radiusKm?, title }) → Node
  * center — { lat, lon } центру пошуку (уже округлений) або null; radiusKm — коло пошуку.
  */
-export function activityMap({ items = [], center = null, radiusKm = 0, title = 'Карта планів' }) {
+export function schematicMap({ items = [], center = null, radiusKm = 0, title = 'Карта планів' }) {
   const origin = center || LVIV_CENTER;
   const points = mappable(items).map((a) => ({ a, ...project(a, origin) }));
   const hidden = items.length - points.length;

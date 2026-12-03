@@ -17,6 +17,7 @@ import { peopleParams, FORMATS, ratingSummary } from '../core/social-model.js';
 import { formatShortDate } from '../core/format.js';
 import { signInGate } from './gate.js';
 import { avatarEl, galleryFor } from '../components/photos.js';
+import { searchHistoryPanel } from '../components/search-history.js';
 
 const positiveInt = (v) => (/^[1-9]\d{0,9}$/.test(v || '') ? Number(v) : null);
 const districtName = (lookups, id) => lookups?.districts?.find((d) => d.id === id)?.name;
@@ -179,6 +180,21 @@ function filtersForm(ctx, onApply) {
     onApply(f);
   });
   form.addEventListener('reset', () => setTimeout(() => onApply(read())));
+  /** Повторення пошуку з історії: заповнює поля збереженими критеріями й шукає. */
+  form.fill = (params = {}) => {
+    form.reset();
+    for (const key of ['q', 'age_min', 'age_max', 'district_id', 'group_size', 'at_time', 'budget', 'activity_format', 'min_match']) {
+      if (params[key] != null && form.elements[key]) form.elements[key].value = String(params[key]);
+    }
+    for (const key of ['interest_ids', 'goal_ids', 'category_ids']) {
+      const wanted = new Set((params[key] || []).map(String));
+      for (const box of form.querySelectorAll(`input[name="${key}"]`)) box.checked = wanted.has(box.value);
+    }
+    if (['interest_ids', 'goal_ids', 'category_ids', 'group_size', 'at_time', 'budget', 'activity_format', 'min_match'].some((k) => params[k] != null && params[k] !== '')) {
+      form.querySelector('details.filters-more')?.setAttribute('open', '');
+    }
+    setTimeout(() => onApply(read()));
+  };
   return form;
 }
 
@@ -225,8 +241,15 @@ function renderCatalogue(container) {
     Promise.all([loadLookups(), loadRelations().catch(NO_RELATIONS)]).then(([lookups, relations]) => {
       Object.assign(ctx, { lookups, relations });
       doneLoading(searchSlot);
-      const apply = (filters) => { runSearch(results, status, ctx, filters); announce('Пошук оновлено'); };
-      mount(searchSlot, filtersForm(ctx, apply));
+      let form = null;
+      const historyPanel = searchHistoryPanel({ kind: 'people', lookups, onApply: (params) => form?.fill(params) });
+      const apply = (filters) => {
+        runSearch(results, status, ctx, filters);
+        announce('Пошук оновлено');
+        historyPanel.record(filters); // повтор із історії піднімає запис нагору
+      };
+      form = filtersForm(ctx, apply);
+      mount(searchSlot, form, historyPanel);
       renderRecommendations(recSlot, ctx);
       apply({});
     }).catch((error) => mount(searchSlot, errorState(error, start, { headingLevel: 'h3' })));

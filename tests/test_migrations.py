@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import Base, create_database_engine, prepare_sqlite
 from app.models import Category, Conversation, JoinRequest, User
 
-HEAD = "0012_profile_photos"
+HEAD = "0014_district_centers"
 
 
 def test_postgresql_upgrade_check_and_downgrade(alembic_config):

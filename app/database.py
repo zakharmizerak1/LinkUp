@@ -73,6 +73,7 @@ def prepare_sqlite(database_engine=engine):
                 "show_goals": "BOOLEAN NOT NULL DEFAULT FALSE",
                 "show_preferences": "BOOLEAN NOT NULL DEFAULT FALSE",
                 "show_photos": "BOOLEAN NOT NULL DEFAULT FALSE",
+                "search_history_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
             },
             "activities": {
                 "district_id": "INTEGER REFERENCES districts(id) ON DELETE RESTRICT",
@@ -88,6 +89,10 @@ def prepare_sqlite(database_engine=engine):
                 "visibility": "VARCHAR(16) NOT NULL DEFAULT 'public' CHECK (visibility IN ('public','private'))",
                 "closed_at": "DATETIME",
             },
+            "districts": {
+                "center_lat": "FLOAT CHECK (center_lat BETWEEN -90 AND 90)",
+                "center_lon": "FLOAT CHECK (center_lon BETWEEN -180 AND 180)",
+            },
             "join_requests": {
                 "resolved_at": "DATETIME",
                 "ended_at": "DATETIME",
@@ -99,6 +104,11 @@ def prepare_sqlite(database_engine=engine):
             for name, definition in definitions.items():
                 if name not in existing:
                     connection.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+
+        from .models import DISTRICT_CENTERS
+        for name, (lat, lon) in DISTRICT_CENTERS.items():
+            connection.execute(text("UPDATE districts SET center_lat = :lat, center_lon = :lon "
+                                    "WHERE name = :name AND center_lat IS NULL"), {"lat": lat, "lon": lon, "name": name})
 
         for name, query in VIEWS.items():
             connection.exec_driver_sql(f"CREATE VIEW IF NOT EXISTS {name} AS {query}")

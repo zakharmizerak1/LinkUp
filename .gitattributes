@@ -1,1 +1,2 @@
 /docker/postgres-init.sh text eol=lf
+app/static/vendor/** -text

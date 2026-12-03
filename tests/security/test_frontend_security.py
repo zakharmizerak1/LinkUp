@@ -12,7 +12,13 @@ import pytest
 
 STATIC = Path(__file__).resolve().parents[2] / "app" / "static"
 ROOT = STATIC.parents[1]
-JS_FILES = sorted(p for p in STATIC.rglob("*.js") if p.is_file())
+VENDOR = STATIC / "vendor"
+# Власний код; сторонні бібліотеки з vendor/ перевіряються за хешем (нижче), а не сканером приймачів.
+JS_FILES = sorted(p for p in STATIC.rglob("*.js") if p.is_file() and VENDOR not in p.parents)
+VENDORED = {
+    "leaflet-1.9.4/leaflet.js": "db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a",
+    "leaflet-1.9.4/leaflet.css": "a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6",
+}
 HTML_FILES = sorted(STATIC.glob("*.html"))
 
 
@@ -98,3 +104,15 @@ def test_frontend_node_suite_passes():
     result = subprocess.run(["node", "--test", "tests/frontend/"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
     assert re.search(r"ℹ fail 0|# fail 0", result.stdout)
+
+
+@pytest.mark.parametrize("name", sorted(VENDORED))
+def test_vendored_libraries_are_unmodified(name):
+    """Leaflet 1.9.4 із npm (BSD-2-Clause): будь-яка зміна файлу має бути свідомою й оновити хеш."""
+    import hashlib
+    assert hashlib.sha256((VENDOR / name).read_bytes()).hexdigest() == VENDORED[name]
+
+
+def test_only_known_vendor_scripts_are_shipped():
+    shipped = {str(p.relative_to(VENDOR)).replace("\\", "/") for p in VENDOR.rglob("*.js")}
+    assert shipped <= set(VENDORED), shipped - set(VENDORED)

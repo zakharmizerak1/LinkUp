@@ -1,4 +1,5 @@
 // Діалог створення й редагування плану. Час вводиться за Києвом і надсилається в UTC (SEC-017).
+import { locationPicker } from './leaflet-map.js';
 import { h, icon } from '../core/dom.js';
 import { getState } from '../core/store.js';
 import { activities } from '../api/endpoints.js';
@@ -36,16 +37,34 @@ function pointField(activity) {
       lat.input.value = pos.coords.latitude.toFixed(5);
       lon.input.value = pos.coords.longitude.toFixed(5);
       status.textContent = 'Координати підставлено. Перевір, що це місце зустрічі, а не твій дім.';
+      syncPicker();
     }, (err) => {
       locate.disabled = false;
       status.textContent = err.code === 1 ? 'Доступ до розташування заборонено — введи координати вручну.' : 'Не вдалося визначити розташування.';
     }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
   });
+  // Карта вибору точки підвантажується лише за натисканням (тайли — сторонній запит).
+  const pickerSlot = h('div', {});
+  let picker = null;
+  const pick = h('button', { type: 'button', class: 'btn btn-secondary btn-sm' }, icon('map', 'icon icon-sm'), 'Обрати на карті');
+  function syncPicker() {
+    if (!picker) return;
+    picker.remove();
+    openPicker();
+  }
+  function openPicker() {
+    const la = lat.input.value === '' ? null : Number(lat.input.value);
+    const lo = lon.input.value === '' ? null : Number(lon.input.value);
+    picker = locationPicker({ lat: Number.isFinite(la) ? la : null, lon: Number.isFinite(lo) ? lo : null, onChange: (a, b) => { lat.input.value = String(a); lon.input.value = String(b); } });
+    pickerSlot.replaceChildren(picker);
+  }
+  pick.addEventListener('click', () => { pick.hidden = true; openPicker(); });
   return h('details', { class: 'filters-more', open: Number.isFinite(activity?.latitude) },
     h('summary', {}, icon('map-pin', 'icon icon-sm'), 'Точка на карті'),
     h('div', { class: 'stack' },
-      h('p', { class: 'field-hint' }, 'Точку бачать лише ти й підтверджені учасники. Обирай публічне місце.'),
-      h('div', { class: 'field-row' }, lat.el, lon.el), h('div', {}, locate), status));
+      h('p', { class: 'field-hint' }, 'Точку бачать лише ти й підтверджені учасники; іншим план показується лише в межах району. Обирай публічне місце.'),
+      h('div', { class: 'row-wrap' }, pick, locate), pickerSlot,
+      h('div', { class: 'field-row' }, lat.el, lon.el), status));
 }
 
 function minLocalNow() {
