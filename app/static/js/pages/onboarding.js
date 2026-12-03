@@ -14,6 +14,7 @@ import { buildSections } from '../components/profile-sections.js';
 import { loading, errorState } from '../components/states.js';
 import { toast, toastError } from '../components/toast.js';
 import { brandLogo } from '../components/layout.js';
+import { checkMailPanel } from './auth.js';
 import { STEPS, emptyProfile, profileFromServer, validateStep, GENDERS, FORMATS } from '../core/social-model.js';
 import { photoManager } from '../components/photos.js';
 
@@ -35,7 +36,8 @@ export function renderOnboarding(container) {
   const total = steps.length;
   const draft = getOnboardingDraft();
   const model = me ? profileFromServer(me) : emptyProfile();
-  if (!me) for (const key of DRAFT_KEYS) if (draft[key] !== undefined) model[key] = key === 'preferences' ? { ...model.preferences, ...draft[key] } : draft[key];
+  // Чернетка гостя переживає підтвердження email: після першого входу незавершена анкета підхоплює відповіді.
+  if (!me || !me.onboarding_completed) for (const key of DRAFT_KEYS) if (draft[key] !== undefined) model[key] = key === 'preferences' ? { ...model.preferences, ...draft[key] } : draft[key];
   let index = Math.min(Math.max(Number(draft.step) || 1, 1), total) - 1;
 
   const card = h('div', { class: 'welcome-card' });
@@ -97,12 +99,20 @@ export function renderOnboarding(container) {
           city: model.city || '', interest_ids: model.interest_ids,
         });
         created = true;
+        if (!data?.user) return; // ADR-010: сесії ще немає, спершу підтвердження email
         markSignedIn(true);
         setState({ me: data.user });
         await persistProfile(model, { complete: true });
         toast('Акаунт створено, анкету збережено');
       });
       saveCategoryPrefs(model.preferred_category_ids);
+      if (!getState().me) {
+        // Сервер відповідає однаково для нової й наявної адреси (SEC-007). Чернетку лишаємо до першого входу.
+        saveOnboardingDraft({ step: 1, ...Object.fromEntries(DRAFT_KEYS.map((k) => [k, model[k]])) });
+        mount(card, checkMailPanel(form.elements.email.value.trim()));
+        card.querySelector('h2')?.focus();
+        return;
+      }
       clearOnboardingDraft();
       navigate('/', { replace: true });
     } catch (error) {
