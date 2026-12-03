@@ -7,7 +7,7 @@
 | Метод і URL | Доступ | Параметри | Тіло | Успіх | Помилки | Приклад запиту |
 | --- | --- | --- | --- | --- | --- | --- |
 | `GET /api/health` | Будь-хто | — | — | 200 Health | — | `GET /api/health` |
-| `POST /api/auth/register` | Будь-хто | — | RegisterIn | 201 Auth | 400 interest_id; 409 email; 422 валідація; 429 ліміт | `POST /api/auth/register` |
+| `POST /api/auth/register` | Будь-хто | — | RegisterIn | 202 нейтральна відповідь (без сесії) | 400 interest_id; 422 валідація; 429 ліміт | `POST /api/auth/register` |
 | `POST /api/auth/login` | Будь-хто | — | LoginIn | 200 Auth | 401 дані входу; 422 валідація; 429 ліміт | `POST /api/auth/login` |
 | `POST /api/auth/logout` | Власник сесії | — | — | 200 Health; відкликає поточну сесію й очищає cookie | 401 авторизація; 403 CSRF | `POST /api/auth/logout` |
 | `POST /api/auth/logout-all` | Власник сесії | — | — | 200 Health; відкликає всі сесії користувача | 401 авторизація; 403 CSRF | `POST /api/auth/logout-all` |
@@ -198,3 +198,53 @@ Review має `id,activity_id,author_id,subject_id,rating,body,created_at,hidden
 **Межа списків.** Сумісний режим без параметрів сторінки (`/api/activities`, `/api/my/*`, `/api/chats`) повертає не більше 200 записів. Повні списки — через `paginate=true` або `limit`/`offset`.
 
 **Прямі адреси.** `GET /activities/{id}` з некоректним ID повертає HTML-оболонку зі статусом 404 (сторінка «не знайдено»), а не JSON 422.
+
+## Доповнення 03.12.2026: email, паролі, фото, карта, історія пошуку
+
+### Підтвердження email і відновлення пароля (FR-004, FR-006, Q02, SEC-007)
+
+| Маршрут | Доступ | Тіло | Успіх | Помилки |
+| --- | --- | --- | --- | --- |
+| `POST /api/auth/register` | Будь-хто | RegisterIn | 202 `{status:"accepted", detail}` — однаково для нової й зайнятої адреси | 400 interest_id; 422; 429 |
+| `POST /api/auth/login` | Будь-хто | email, password | 200 сесія | 401; 403 `email_unverified`; 403 `account_suspended`; 429 |
+| `POST /api/auth/verification` | Будь-хто | `{email}` | 202 нейтральна | 422; 429 |
+| `POST /api/auth/verify-email` | Будь-хто | `{token}` | 200 | 400 `invalid_token`; 429 |
+| `POST /api/auth/password-reset` | Будь-хто | `{email}` | 202 нейтральна | 422; 429 |
+| `POST /api/auth/password-reset/confirm` | Будь-хто | `{token, password}` | 200; усі сесії й відкриті токени відкликано, власнику — лист «пароль змінено» | 400 `invalid_token`; 422; 429 |
+
+- Токен: `secrets.token_urlsafe(32)`, у БД лише SHA-256 (`account_tokens.kind` = `verify` | `reset`), TTL 24 год / 30 хв, використання атомарне (`UPDATE … RETURNING`). Посилання передає токен у фрагменті `#token=`, тож він не потрапляє в журнали сервера й Referer; frontend одразу прибирає фрагмент з адреси.
+- Повторна реєстрація зайнятої адреси не змінює пароль; власнику йде лист «акаунт уже існує» з посиланням на відновлення.
+- Ліміти: `recovery_ip` 10/год (видимий 429), `mail_email` 3/год (тихий — відповідь та сама), `token_ip` 30/год.
+- Пошта: `LINKUP_MAIL_BACKEND` = `smtp` | `console` | `memory`; production вимагає `smtp`, `LINKUP_SMTP_HOST` і `LINKUP_PUBLIC_URL`. Локально — Mailpit (`127.0.0.1:8025`).
+
+### Фото профілю (FR-014, Q03)
+
+| Маршрут | Доступ | Успіх | Помилки |
+| --- | --- | --- | --- |
+| `GET /api/me/photos` | Власник | 200 `{avatar, gallery[], limit:5}` | 401 |
+| `POST /api/me/photos/avatar` | Власник, сире тіло `image/*` | 201 (заміна аватара) | 413; 415; 422 `photo_rejected`; 429 |
+| `POST /api/me/photos` | Власник | 201 | 409 `photo_limit`; 413; 415; 422; 429 |
+| `PUT /api/me/photos/order` | Власник | 200, `{ids}` — повна перестановка галереї | 422 |
+| `DELETE /api/me/photos/{id}` | Власник | 204 | 404 |
+| `GET /api/users/{id}/photos` | Хто бачить профіль | 200; галерея лише за `show_photos` | 404 (блокування, прихований профіль) |
+| `GET /api/photos/{id}?size=thumb\|full` | Хто бачить профіль | 200 `image/webp`, `Cache-Control: private, no-cache`, ETag, `CSP: default-src 'none'; sandbox` | 404 |
+
+Обробка: реальний формат за вмістом (JPEG/PNG/WebP, без анімації), 8 МіБ, 200–8000 px, ≤40 Мпікс; поворот за EXIF, перемалювання на новому полотні, WebP 1280 px і мініатюра 320×320. EXIF/GPS не зберігаються. Ключі файлів генерує сервер.
+
+### Карта (FR-029) і пошук за місцем (FR-019)
+
+- `GET /api/map/config` → `{tiles: {url, attribution, attribution_url, max_zoom} | null, private_max_zoom: 16}`. `LINKUP_MAP_TILE_URL` (https-шаблон з `{z}/{x}/{y}`, порожньо — OSM, `off` — без підкладки), `LINKUP_MAP_ATTRIBUTION`, `LINKUP_MAP_ATTRIBUTION_URL`.
+- `GET /api/districts` додає `center_lat`, `center_lon` (публічні приблизні центри районів).
+- `GET /api/activities`: новий `district_id`; `q` шукає в назві, описі, місті й назві району (без урахування регістру, також кирилиці), але ніколи в `location`. У радіусному пошуку стороннім відстань рахується до центру району (`distance_approximate: true`, крок 0,5 км), учасникам — до точної точки (0,1 км).
+
+### Історія пошуку (FR-022)
+
+| Маршрут | Успіх | Примітка |
+| --- | --- | --- |
+| `GET /api/me/search-history?kind=people\|activities` | 200 `{enabled, limit:20, items[]}` | |
+| `POST /api/me/search-history` `{kind, params}` | 201 запис; 204 якщо вимкнено або нічого не лишилось після фільтра | 429 `search_history_minute` 30/хв |
+| `DELETE /api/me/search-history/{id}` | 204 | 404 для чужого запису |
+| `DELETE /api/me/search-history?kind=` | 204 | |
+| `PUT /api/me/search-history/settings` `{enabled}` | 200 | вимкнення видаляє всю історію |
+
+Критерії проходять білий список (`lat`, `lon`, `limit`, `offset`, токени й довільні ключі відкидаються) і зберігаються канонічним JSON; повторний пошук оновлює час запису.
