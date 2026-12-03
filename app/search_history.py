@@ -91,6 +91,7 @@ FIELDS = {
     "activities": {
         "q": _text, "city": _text, "category_id": _int(1, 2147483647), "from": _date, "to": _date,
         "spots": _choice("1"), "sort": _choice("budget"), "radius_km": _int(1, 100),
+        "district_id": _int(1, 2147483647), "max_budget": _budget,
     },
     "people": {
         "q": _text, "age_min": _int(0, 150), "age_max": _int(0, 150), "district_id": _int(1, 2147483647),

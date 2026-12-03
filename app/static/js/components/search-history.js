@@ -20,6 +20,8 @@ export function describeCriteria(kind, params = {}, lookups = getState()) {
     if (params.spots) parts.push('є місця');
     if (params.sort === 'budget') parts.push('спершу дешевші');
     if (params.radius_km) parts.push(`у радіусі ${params.radius_km} км`);
+    if (params.max_budget) parts.push(`до ${params.max_budget} грн`);
+    if (params.district_id) parts.push('район');
   } else {
     if (params.age_min || params.age_max) parts.push(`вік ${params.age_min ?? '…'}–${params.age_max ?? '…'}`);
     const interests = (params.interest_ids || []).map((id) => nameOf(lookups.interests, id)).filter(Boolean);

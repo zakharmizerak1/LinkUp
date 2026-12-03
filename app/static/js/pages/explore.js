@@ -3,7 +3,7 @@
 // Деталі плану живуть на /activities/ID; старе /explore?activity=ID перенаправляється туди.
 import { h, icon, mount, announce } from '../core/dom.js';
 import { getState } from '../core/store.js';
-import { activities as activitiesApi } from '../api/endpoints.js';
+import { activities as activitiesApi, lookups as lookupsApi } from '../api/endpoints.js';
 import { isAborted } from '../api/client.js';
 import { activityCard, sortAvailableFirst, activityHref } from '../components/activity-card.js';
 import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
@@ -124,6 +124,10 @@ function toApiParams(query) {
   if (to) params.set('to_date', to.to);
   if (query.get('spots') === '1') params.set('spots', 'true');
   if (query.get('sort') === 'budget') params.set('sort', 'budget');
+  const district = positiveInt(query.get('district_id') || '');
+  if (district) params.set('district_id', String(district));
+  const budget = Number(query.get('max_budget'));
+  if (query.get('max_budget') && Number.isFinite(budget) && budget >= 0 && budget < 1e10) params.set('max_budget', String(Math.round(budget * 100) / 100));
   return params;
 }
 
@@ -132,7 +136,7 @@ function renderList(container, query) {
   const results = h('div', { id: 'results' });
   const status = h('p', { class: 'results-status', role: 'status', 'aria-live': 'polite' });
 
-  const searchInput = h('input', { class: 'input', type: 'search', id: 'q', name: 'q', maxlength: QUERY_MAX, value: query.get('q') || '', placeholder: 'Кіно, біг, настолки…', autocomplete: 'off', enterkeyhint: 'search' });
+  const searchInput = h('input', { class: 'input', type: 'search', id: 'q', name: 'q', maxlength: QUERY_MAX, value: query.get('q') || '', placeholder: 'Кіно, біг, район, місто…', autocomplete: 'off', enterkeyhint: 'search' });
   const cityInput = h('input', { class: 'input', id: 'city', name: 'city', maxlength: QUERY_MAX, value: query.get('city') || '', placeholder: 'Будь-яке місто', autocomplete: 'address-level2' });
   const categorySelect = h('select', { class: 'select', id: 'category_id', name: 'category_id' },
     h('option', { value: '' }, 'Усі категорії'),
@@ -140,7 +144,13 @@ function renderList(container, query) {
   const fromInput = h('input', { class: 'input', type: 'date', id: 'from', name: 'from', value: query.get('from') || '' });
   const toInput = h('input', { class: 'input', type: 'date', id: 'to', name: 'to', value: query.get('to') || '' });
   const spots = h('input', { type: 'checkbox', id: 'spots', name: 'spots', value: '1', checked: query.get('spots') === '1' });
-  const advancedOpen = Boolean(query.get('from') || query.get('to') || query.get('spots') || query.get('sort'));
+  // FR-019: «місце» — публічний район (точна адреса плану приватна, ADR-008).
+  const districtSelect = h('select', { class: 'select', id: 'district_id', name: 'district_id' }, h('option', { value: '' }, 'Будь-який район'));
+  lookupsApi.districts().then((list) => {
+    districtSelect.append(...(list || []).map((d) => h('option', { value: d.id, selected: String(d.id) === query.get('district_id') }, d.name)));
+  }).catch(() => {});
+  const budgetInput = h('input', { class: 'input', type: 'number', id: 'max_budget', name: 'max_budget', min: 0, step: 1, inputmode: 'numeric', value: query.get('max_budget') || '', placeholder: 'Без обмеження' });
+  const advancedOpen = Boolean(query.get('from') || query.get('to') || query.get('spots') || query.get('sort') || query.get('district_id') || query.get('max_budget'));
 
   // Поля «Місто» та «Категорія»: на desktop — в основному ряду, на мобільному — у розкривній панелі «Фільтри».
   const cityField = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'city' }, 'Місто'), cityInput);
@@ -153,6 +163,8 @@ function renderList(container, query) {
   const advanced = h('div', { class: 'filters-advanced' },
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'from' }, 'Від дати'), fromInput),
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'to' }, 'До дати'), toInput),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'district_id' }, 'Район'), districtSelect),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'max_budget' }, 'Бюджет до, грн'), budgetInput),
     h('label', { class: 'checkbox', for: 'spots' }, spots, 'Лише з вільними місцями'),
     h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'sort' }, 'Сортування'),
       h('select', { class: 'select', id: 'sort', name: 'sort' }, h('option', { value: '', selected: query.get('sort') !== 'budget' }, 'Спершу найближчі'), h('option', { value: 'budget', selected: query.get('sort') === 'budget' }, 'Спершу дешевші'))));
@@ -167,7 +179,7 @@ function renderList(container, query) {
     else advanced.prepend(cityField, categoryField);
   };
   const updateSummary = () => {
-    const active = [cityInput.value.trim(), categorySelect.value, fromInput.value, toInput.value, spots.checked ? '1' : '']
+    const active = [cityInput.value.trim(), categorySelect.value, fromInput.value, toInput.value, spots.checked ? '1' : '', districtSelect.value, budgetInput.value]
       .slice(wide.matches ? 2 : 0).filter(Boolean).length;
     summaryLabel.textContent = wide.matches ? (active ? `Більше фільтрів (${active})` : 'Більше фільтрів') : (active ? `Фільтри (${active})` : 'Фільтри');
   };
@@ -183,7 +195,9 @@ function renderList(container, query) {
     categorySelect.value = params.category_id ? String(params.category_id) : '';
     fromInput.value = params.from || ''; toInput.value = params.to || '';
     spots.checked = params.spots === '1'; form.elements.sort.value = params.sort || '';
-    details.open = Boolean(params.from || params.to || params.spots || params.sort);
+    districtSelect.value = params.district_id ? String(params.district_id) : '';
+    budgetInput.value = params.max_budget ?? '';
+    details.open = Boolean(params.from || params.to || params.spots || params.sort || params.district_id || params.max_budget);
     apply({ immediate: true });
     if (params.radius_km) { // центр не зберігається: відкриваємо «Поруч зі мною» з тим самим радіусом
       const near = document.getElementById('near-radius');
@@ -267,7 +281,7 @@ function renderList(container, query) {
   };
 
   form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); apply({ immediate: true }); announce('Результати оновлено'); });
-  form.addEventListener('input', (e) => { if (e.target.matches('input[type=search], #city')) { clearTimeout(timer); timer = setTimeout(apply, 300); } });
+  form.addEventListener('input', (e) => { if (e.target.matches('input[type=search], #city, #max_budget')) { clearTimeout(timer); timer = setTimeout(apply, 300); } });
   form.addEventListener('change', (e) => { if (e.target.matches('select, input[type=date], input[type=checkbox]')) apply(); });
   reset.addEventListener('click', () => { form.reset(); for (const el of form.elements) if ('value' in el && el.type !== 'checkbox' && el.type !== 'submit') el.value = ''; spots.checked = false; apply(); searchInput.focus(); });
   const onSaved = () => load(readForm());

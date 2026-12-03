@@ -73,3 +73,19 @@ def test_tile_origin_is_allowed_by_csp_only_when_tiles_are_enabled(client):
     if tiles:
         assert main.MAP_TILE_ORIGIN in csp
     assert "script-src 'self'" in csp and "unsafe-eval" not in csp
+
+
+def test_text_search_matches_public_place_but_never_the_private_address(client, district_id):
+    """FR-019 у межах ADR-008: місто й район шукаються, приватна `location` — ні."""
+    host = register(client, "host@example.com", "Організатор")
+    stranger = register(client, "stranger@example.com", "Сторонній")
+    plan = create_activity(client, host, district_id=district_id, location="вул. Таємна, 7", city="Винники")
+
+    def ids(**params):
+        return [i["id"] for i in client.get("/api/activities", headers=auth(stranger), params={**params, "limit": 20}).json()["items"]]
+
+    assert ids(q="шевченків") == [plan["id"]], "district name, case-insensitive"
+    assert ids(q="винники") == [plan["id"]], "public city"
+    assert ids(q="Таємна") == [], "the private address is never searchable"
+    assert ids(district_id=district_id) == [plan["id"]]
+    assert ids(district_id=district_id, max_budget=0) == []

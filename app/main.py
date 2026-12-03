@@ -510,6 +510,7 @@ def list_activities(
     spots: bool = False,
     category_ids: list[int] | None = Query(default=None),
     max_budget: Decimal | None = Query(default=None, ge=0, max_digits=12, decimal_places=2),
+    district_id: int | None = Query(default=None, gt=0, le=2147483647),
     sort: Literal["date", "distance", "budget"] = "date",
     lat: float | None = Query(default=None, ge=-90, le=90),
     lon: float | None = Query(default=None, ge=-180, le=180),
@@ -547,7 +548,10 @@ def list_activities(
         # FR-020: спершу дешевші; плани без вказаного бюджету — в кінці (переносимо між SQLite і PostgreSQL).
         stmt = stmt.order_by(Activity.budget.is_(None), Activity.budget)
     stmt = stmt.order_by(Activity.starts_at, Activity.id)
-    if city: stmt=stmt.where(Activity.city.icontains(city.strip(), autoescape=True))
+    if city:
+        city_term = city.strip()
+        stmt = stmt.where(func.linkup_casefold(Activity.city).contains(city_term.casefold(), autoescape=True)
+                          if db.get_bind().dialect.name == "sqlite" else Activity.city.icontains(city_term, autoescape=True))
     if category_id is not None or category_ids:
         selected = [*category_ids] if category_ids else []
         if category_id is not None:
@@ -557,10 +561,23 @@ def list_activities(
         stmt = stmt.where(Activity.budget <= max_budget)
     if from_date: stmt=stmt.where(Activity.starts_at>=naive_utc(from_date))
     if to_date: stmt=stmt.where(Activity.starts_at<=naive_utc(to_date))
-    # `location` is private (H-01): matching on it would let anyone probe exact addresses.
+    if district_id is not None:
+        stmt = stmt.where(Activity.district_id == district_id)
+    # FR-019 у межах ADR-008: «місце» — це публічні місто й район. `location` приватне (H-01):
+    # пошук по ньому дав би змогу будь-кому перебором вгадувати точні адреси.
     if q:
-        stmt = stmt.where(or_(*(column.icontains(q, autoescape=True)
-                               for column in (Activity.title, Activity.description))))
+        # Український регістр: PostgreSQL lower() у UTF-8 це вміє, SQLite lower() — лише ASCII.
+        sqlite = db.get_bind().dialect.name == "sqlite"
+        term = q.strip()
+
+        def matches(column):
+            if sqlite:
+                return func.linkup_casefold(column).contains(term.casefold(), autoescape=True)
+            return column.icontains(term, autoescape=True)
+
+        district_match = select(districts.c.id).where(matches(districts.c.name))
+        stmt = stmt.where(or_(*(matches(column) for column in (Activity.title, Activity.description, Activity.city)),
+                              Activity.district_id.in_(district_match)))
     if spots:
         accepted = select(func.count()).where(
             JoinRequest.activity_id == Activity.id, active_participation()
