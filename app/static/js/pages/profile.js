@@ -31,8 +31,8 @@ export const profilePage = {
     const model = profileFromServer(me);
     const age = ageOn(model.birth_date);
     const body = h('div', { class: 'stack' });
-    const headAvatar = h('span', {}, avatarEl(me.name, null, 'lg'));
-    const photos = photoManager({ name: me.name, onAvatar: (photo) => headAvatar.replaceChildren(avatarEl(me.name, photo?.thumb_url, 'lg')) });
+    const headAvatar = h('span', {}, avatarEl(me.name, null, 'xl', model.district_id));
+    const photos = photoManager({ name: me.name, onAvatar: (photo) => headAvatar.replaceChildren(avatarEl(me.name, photo?.thumb_url, 'xl', model.district_id)) });
     container.append(h('section', { class: 'page container-narrow', 'aria-labelledby': 'profile-title' },
       h('div', { class: 'page-head profile-head' },
         headAvatar,

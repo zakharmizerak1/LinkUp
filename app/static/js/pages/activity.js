@@ -2,6 +2,7 @@
 // Приватність (H-01, SEC-004, затверджено): склад учасників, точне місце й координати сервер віддає лише
 // організатору й підтвердженим учасникам (`details_visible`). Інші бачать кількість, місто й район.
 // Учасник може відкликати заявку або вийти з плану; після виходу сервер одразу ховає приватні поля.
+import { districtInfo, districtLine } from '../components/district-line.js';
 import { h, icon, mount } from '../core/dom.js';
 import { getState } from '../core/store.js';
 import { activities as activitiesApi, requests as requestsApi, favorites as favoritesApi, invitations as invitationsApi, friendships as friendshipsApi, users as usersApi } from '../api/endpoints.js';
@@ -277,9 +278,11 @@ export function renderActivity(container, id) {
       h('a', { class: 'back-link', href: '/explore' }, icon('arrow-left', 'icon icon-sm'), 'До всіх планів'),
       h('div', { class: 'activity-layout' },
         h('article', { class: 'activity-main stack', 'aria-labelledby': 'activity-title' },
-          h('div', { class: 'badges' }, badge(activity.category?.name || 'План', 'primary'), st && activity.status !== 'open' ? badge(st.label, toneClass(st.tone)) : null, isHost ? badge('Ти організатор', 'highlight') : null, activity.visibility === 'private' ? badge('Приватний план') : null),
+          h('div', { class: 'badges' }, districtInfo(activity.district_id) ? h('span', { class: 'district-tag' }, districtLine(activity.district_id), `${districtInfo(activity.district_id).name} район`) : null, badge(activity.category?.name || 'План', 'primary'), st && activity.status !== 'open' ? badge(st.label, toneClass(st.tone)) : null, isHost ? badge('Ти організатор', 'highlight') : null, activity.visibility === 'private' ? badge('Приватний план') : null),
           h('h1', { id: 'activity-title' }, activity.title),
-          h('p', { class: 'activity-when serif' }, formatLongDate(activity.starts_at)),
+          h('p', { class: 'activity-when' },
+            h('time', { class: 'activity-time', datetime: activity.starts_at || null }, formatTime(activity.starts_at)),
+            h('span', {}, formatLongDate(activity.starts_at))),
           h('dl', { class: 'meta-list' },
             metaRow('clock', 'Час', `${formatTime(activity.starts_at)} за київським часом`),
             metaRow('map-pin', 'Місце', insider && activity.location ? `${activity.city} · ${activity.location}` : activity.city),

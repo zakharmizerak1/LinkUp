@@ -56,7 +56,13 @@
   .header-actions .desktop-only { display: inline-flex; }
   .user-button .name { display: inline; }
 }
-@media (min-width: 1024px) and (max-width: 1279px) { .main-nav a { padding-inline: var(--space-2); letter-spacing: 0; } .user-button .name { display: none; } }
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .main-nav { margin-left: var(--space-2); }
+  .main-nav a { padding-inline: var(--space-2); letter-spacing: 0; font-size: 0.8125rem; }
+  .user-button .name { display: none; }
+  /* Кнопка «Створити план» стає квадратом з іконкою; текст лишається в DOM як доступна назва. */
+  .header-actions .btn-primary { width: var(--target-min); padding: 0; gap: 0; font-size: 0; }
+}
 
 /* ---------- Нижня навігація (мобільний): чорна смуга з жовтою дією ---------- */
 :root { --bottom-nav-h: 0px; }

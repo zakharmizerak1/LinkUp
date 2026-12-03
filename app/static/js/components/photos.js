@@ -1,6 +1,7 @@
 // Фото профілю (FR-014): аватар у картках, менеджер фото власника, галерея в публічному профілі.
 // Файли не читаються в браузері: перевірку формату, розміру й метаданих виконує сервер, тут лише швидкі
 // підказки (тип і розмір) до відправлення. Адреси зображень приймаємо тільки виду /api/photos/<id>.
+import { districtInfo } from './district-line.js';
 import { h, icon } from '../core/dom.js';
 import { initials } from '../core/format.js';
 import { photos as photosApi } from '../api/endpoints.js';
@@ -14,9 +15,11 @@ const PHOTO_URL = /^\/api\/photos\/[1-9]\d{0,9}(\?size=(thumb|full))?$/;
 export const safePhotoUrl = (url) => (typeof url === 'string' && PHOTO_URL.test(url) ? url : null);
 
 /** Аватар: фото, якщо сервер його показує, інакше ініціал. */
-export function avatarEl(name, url, size = '') {
+/** Аватар: фото або ініціали. Без фото квадрат фарбується кольором лінії району людини (концепція C). */
+export function avatarEl(name, url, size = '', districtId = null) {
   const src = safePhotoUrl(url);
-  return h('span', { class: `avatar${size ? ` avatar-${size}` : ''}`, 'aria-hidden': 'true' },
+  const line = src ? null : districtInfo(districtId);
+  return h('span', { class: `avatar${size ? ` avatar-${size}` : ''}${line ? ` on-line line-${line.slug}` : ''}`, 'aria-hidden': 'true' },
     src ? h('img', { src, alt: '', loading: 'lazy', decoding: 'async' }) : initials(name));
 }
 

@@ -17,6 +17,7 @@ import { peopleParams, FORMATS, ratingSummary } from '../core/social-model.js';
 import { formatShortDate } from '../core/format.js';
 import { signInGate } from './gate.js';
 import { avatarEl, galleryFor } from '../components/photos.js';
+import { districtInfo } from '../components/district-line.js';
 import { searchHistoryPanel } from '../components/search-history.js';
 
 const positiveInt = (v) => (/^[1-9]\d{0,9}$/.test(v || '') ? Number(v) : null);
@@ -91,9 +92,10 @@ function personCard(person, ctx) {
     : null);
   renderActions();
   const meta = personMeta(person, ctx.lookups);
-  return h('li', { class: 'card person-card' },
+  const line = districtInfo(person.district_id);
+  return h('li', { class: `card person-card${line ? ` line-${line.slug}` : ''}` },
     h('div', { class: 'person-card-head' },
-      avatarEl(person.name, person.avatar_url),
+      avatarEl(person.name, person.avatar_url, '', person.district_id),
       h('div', { class: 'stack-xs' },
         h('h3', { class: 'h4' }, h('a', { href: `/people?user=${person.id}` }, person.name)),
         meta ? h('p', { class: 'muted small' }, meta) : null)),
@@ -277,7 +279,7 @@ function renderPerson(container, id) {
       const meta = personMeta(person, lookups);
       mount(root,
         h('div', { class: 'page-head profile-head' },
-          avatarEl(person.name, person.avatar_url, 'lg'),
+          avatarEl(person.name, person.avatar_url, 'xl', person.district_id),
           h('div', { class: 'stack-xs' }, h('h1', { id: 'person-title' }, person.name), meta ? h('p', { class: 'muted' }, meta) : null,
             ratingSummary(person) ? h('p', { class: 'rating-badge' }, `★ ${ratingSummary(person)}`) : null)),
         isMe ? h('p', { class: 'alert alert-info' }, 'Так твій профіль бачать інші користувачі.') : null,

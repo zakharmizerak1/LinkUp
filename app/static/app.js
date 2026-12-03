@@ -65,9 +65,11 @@ route('/verify-email', focusPage('Підтвердження email', renderVerif
 fallback({
   title: 'Сторінку не знайдено',
   render(container) {
-    container.append(h('section', { class: 'page container-narrow' },
-      h('div', { class: 'empty-state' }, icon('compass', 'icon icon-lg'), h('h1', {}, 'Такої сторінки немає'),
-        h('p', {}, 'Можливо, посилання застаріло.'), h('a', { class: 'btn btn-primary', href: '/' }, 'На головну'))));
+    container.append(h('section', { class: 'page container error-page' },
+      h('p', { class: 'error-code', 'aria-hidden': 'true' }, '404'),
+      h('h1', {}, 'Такої сторінки немає'),
+      h('p', { class: 'lead' }, 'Можливо, посилання застаріло або план уже видалили.'),
+      h('div', { class: 'hero-actions' }, h('a', { class: 'btn btn-primary', href: '/' }, 'На головну'), h('a', { class: 'btn btn-secondary', href: '/explore' }, 'До планів'))));
   },
 });
 
