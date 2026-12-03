@@ -441,7 +441,7 @@ tr:last-child td { border-bottom: 0; }
 /* ---------- Прогрес ---------- */
 .progress { display: grid; gap: var(--space-2); }
 .progress-track { height: 6px; border-radius: 3px; background: var(--color-surface-sunken); overflow: hidden; }
-.progress-fill { height: 100%; background: var(--color-secondary); transform-origin: left; transition: transform var(--dur-base) var(--ease-out); }
+.progress-fill { height: 100%; background: var(--color-primary); transform-origin: left; transition: transform var(--dur-base) var(--ease-out); }
 .progress-fill[data-step="1"] { transform: scaleX(0.34); }
 .progress-fill[data-step="2"] { transform: scaleX(0.67); }
 .progress-fill[data-step="3"] { transform: scaleX(1); }

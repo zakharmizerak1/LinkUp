@@ -7,7 +7,7 @@
 .ds-section h3 { margin: var(--space-8) 0 var(--space-4); }
 .ds-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .ds-grid { display: grid; gap: var(--space-6); grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); align-items: start; }
-.ds-cards { max-width: 24rem; }
+.ds-cards { max-width: 56rem; }
 .ts-h1 { font-size: var(--text-h1); }
 .ts-h2 { font-size: var(--text-h2); }
 .ts-h3 { font-size: var(--text-h3); font-weight: 600; }
@@ -23,14 +23,14 @@
 .swatch[data-sw="text"] { --sw: var(--color-text); }
 .swatch[data-sw="text-muted"] { --sw: var(--color-text-muted); }
 .swatch[data-sw="primary"] { --sw: var(--color-primary); }
-.swatch[data-sw="secondary"] { --sw: var(--color-secondary); }
+.swatch[data-sw="signal"] { --sw: var(--color-signal); }
 .swatch[data-sw="highlight"] { --sw: var(--color-highlight); }
 .swatch[data-sw="focus"] { --sw: var(--color-focus); }
 .swatch[data-sw="danger"] { --sw: var(--color-danger); }
 .swatch[data-sw="border-strong"] { --sw: var(--color-border-strong); }
 
-.spacing { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); }
-.spacing span { display: grid; place-items: end center; width: var(--s); height: var(--s); min-width: 1.5rem; background: var(--color-secondary-soft); border-radius: 2px; font-size: var(--text-caption); }
+.spacing { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); margin-bottom: var(--space-4); }
+.spacing span { display: grid; place-items: end center; width: var(--s); height: var(--s); min-width: 1.5rem; background: var(--color-signal); color: var(--color-on-signal); font-size: var(--text-caption); }
 .spacing [data-s="2"] { --s: var(--space-2); }
 .spacing [data-s="4"] { --s: var(--space-4); }
 .spacing [data-s="6"] { --s: var(--space-6); }
@@ -55,3 +55,5 @@
 .notif .icon { color: var(--color-secondary); margin-top: 2px; }
 @media (max-width: 639px) { .header-actions .segmented label { padding: 0 var(--space-2); } }
 .proto > .badge { justify-self: start; }
+.lines-demo { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin: 0; padding: 0; list-style: none; }
+.lines-demo li { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; }

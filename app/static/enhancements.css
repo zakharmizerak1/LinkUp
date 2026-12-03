@@ -31,7 +31,7 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
 }
 .auth-card h1 { font-size: var(--text-h1); }
 .auth-switch { text-align: center; }
-.progress-label { font-size: var(--text-caption); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); }
+.progress-label { font-size: var(--text-small); font-weight: 700; color: var(--color-text-muted); }
 
 /* Перехід між кроками анкети: напрямок руху вперед/назад (рідкісна дія — можна рух) */
 .step-panel { animation: step-in var(--dur-base) var(--ease-out) both; }
