@@ -9,7 +9,7 @@ from app.database import create_database_engine, get_db, prepare_sqlite
 from app.main import app
 import app.main as main
 from app.models import Category, Interest, goals
-from tests.browser import browser_like, session_token
+from tests.browser import browser_like, mail_token, register_verified, session_token
 
 def utc_now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -39,8 +39,7 @@ def client(request, monkeypatch):
         engine.dispose()
 
 def register(client,email,name):
-    response=client.post("/api/auth/register",json={"name":name,"email":email,"password":"password123","city":"Львів"})
-    assert response.status_code==201
+    response=register_verified(client,{"name":name,"email":email,"password":"password123","city":"Львів"})
     return session_token(client,response)
 
 def auth(token): return {"Authorization":f"Bearer {token}"}
@@ -61,11 +60,15 @@ def test_registration_login_and_profile(client):
     assert profile["city"]=="Київ" and profile["interests"][0]["name"]=="Футбол"
     assert profile["role"]=="user"
     assert client.post("/api/auth/login",json={"email":"ONE@example.com","password":"password123"}).status_code==200
-    assert client.post("/api/auth/register",json={"name":"Other","email":"one@example.com","password":"password123"}).status_code==409
+    # Повторна реєстрація: така сама нейтральна відповідь, а власник отримує лист «акаунт уже існує».
+    again=client.post("/api/auth/register",json={"name":"Other","email":"one@example.com","password":"password456"})
+    assert again.status_code==202 and again.json()==client.post("/api/auth/register",json={"name":"New","email":"fresh@example.com","password":"password456"}).json()
+    assert mail_token("one@example.com","exists")
+    assert client.post("/api/auth/login",json={"email":"one@example.com","password":"password456"}).status_code==401
 
 def test_admin_access_and_logout_revokes_token(client):
-    response=client.post("/api/auth/register",json={"name":"Адмін","email":"admin@example.com","password":"password123","city":"Львів","role":"admin"})
-    assert response.status_code==201 and response.json()["user"]["role"]=="user"
+    response=register_verified(client,{"name":"Адмін","email":"admin@example.com","password":"password123","city":"Львів","role":"admin"})
+    assert response.json()["user"]["role"]=="user"
     token=session_token(client,response)
     assert client.get("/api/admin/overview",headers=auth(token)).status_code==403
     with client.testing_session() as db:
@@ -296,7 +299,9 @@ client = TestClient(app)
 assert [client.get(path).status_code for path in ('/docs', '/redoc', '/openapi.json')] == [EXPECTED] * 3
 """
     subprocess.run([sys.executable, "-c", code.replace("EXPECTED", str(expected))],
-                   env=dict(os.environ, LINKUP_ENV=environment, DATABASE_URL="sqlite://"),
+                   env=dict(os.environ, LINKUP_ENV=environment, DATABASE_URL="sqlite://",
+                            LINKUP_MAIL_BACKEND="memory" if environment == "development" else "smtp",
+                            LINKUP_SMTP_HOST="smtp.example", LINKUP_PUBLIC_URL="https://linkup.example"),
                    check=True)
 
 

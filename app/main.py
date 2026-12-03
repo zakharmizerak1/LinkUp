@@ -1,4 +1,4 @@
-import base64, hashlib, hmac, os, re, secrets
+import os, re, secrets
 from collections import defaultdict
 from dataclasses import dataclass
 from contextlib import asynccontextmanager
@@ -6,20 +6,20 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
-from fastapi import FastAPI, Depends, HTTPException, Path as PathParam, Query, Request, Response
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Path as PathParam, Query, Request, Response
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, false, select, func, or_
+from sqlalchemy import case, false, select, func, or_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from .database import engine, get_db, naive_utc, prepare_sqlite, utc_isoformat, utc_now
 from .participation import active_participation, finish_activity, lock_activity, participant_count, require_open, resolve_request
 from .privacy_logging import install_geographic_log_filter
 from .models import User, Category, Interest, Activity, JoinRequest, Conversation, Message, districts, moderation_actions, user_profiles, account_actions
-from . import security
+from . import account_recovery, mailer, passwords, security
 from .social import _lock_pair, _lock_users, SocialError
 from .api_errors import ApiError
 from .social_api import ActivityFormat, social_router
@@ -125,25 +125,10 @@ def load_secret():
     except OSError: pass
     return value
 SECRET = load_secret()
-# Verifying against a fixed dummy hash keeps unknown-email logins as slow as wrong passwords (SEC-006).
-_DUMMY_HASH = "pbkdf2_sha256$310000$" + base64.urlsafe_b64encode(b"\0" * 48).decode()
-
-def hash_password(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    key = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310_000)
-    return "pbkdf2_sha256$310000$" + base64.urlsafe_b64encode(salt + key).decode()
-
-def verify_password(password: str, stored: str) -> bool:
-    try:
-        if stored.startswith("pbkdf2_sha256$"):
-            _,rounds,encoded=stored.split("$",2);iterations=int(rounds)
-        else:  # hashes issued by the first local build remain valid
-            encoded=stored;iterations=180_000
-        raw = base64.urlsafe_b64decode(encoded.encode()); salt, expected = raw[:16], raw[16:]
-        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
-        return hmac.compare_digest(expected, actual)
-    except Exception:
-        return False
+# Argon2id (SEC-008) і перевірка невідомого email проти фіктивного хеша (SEC-006) — у app/passwords.py.
+_DUMMY_HASH = passwords.DUMMY_HASH
+hash_password = passwords.hash_password
+verify_password = passwords.verify_password
 
 def current_auth(request: Request, db: Session = Depends(get_db)) -> security.Auth:
     auth = security.resolve_session(request, db)
@@ -165,6 +150,7 @@ def admin_user(user:User=Depends(current_user)) -> User:
     return user
 
 app.include_router(engagement_router(current_user, admin_user))
+app.include_router(account_recovery.router)
 
 
 def trim_text(value):
@@ -228,7 +214,8 @@ class MessageIn(BaseModel): body: str = Field(min_length=1,max_length=2000)
 class StatusIn(BaseModel): status: str
 
 def user_dict(u: User):
-    return {"id":u.id,"name":u.name,"email":u.email,"city":u.city,"bio":u.bio,"role":u.role,"interests":[{"id":i.id,"name":i.name} for i in u.interests]}
+    return {"id":u.id,"name":u.name,"email":u.email,"city":u.city,"bio":u.bio,"role":u.role,
+            "email_verified":u.email_verified_at is not None,"interests":[{"id":i.id,"name":i.name} for i in u.interests]}
 
 @dataclass(frozen=True)
 class ListPage:
@@ -351,29 +338,34 @@ def auth_session(request: Request, response: Response, db: Session = Depends(get
     return {"authenticated": bool(auth), "user": user_dict(auth.user) if auth else None}
 
 
-@app.post("/api/auth/register", status_code=201)
-def register(data: RegisterIn, request: Request, response: Response, db: Session=Depends(get_db)):
+@app.post("/api/auth/register", status_code=202)
+def register(data: RegisterIn, request: Request, background: BackgroundTasks, db: Session=Depends(get_db)):
+    """Нейтральна реєстрація (SEC-007, Q02): однакова відповідь 202 для нової й наявної адреси, без сесії.
+    Новий акаунт отримує лист підтвердження; власник наявного — лист «акаунт уже існує» з посиланням
+    на встановлення пароля. Пароль хешується в обох гілках, тож час відповіді теж не відрізняється."""
     security.enforce(db, "register_ip", security.client_ip(request))
     email=data.email.strip().lower()
-    if db.scalar(select(User).where(User.email==email)): raise HTTPException(409,"Ця електронна адреса вже зареєстрована")
-    user=User(name=data.name.strip(),email=email,password_hash=hash_password(data.password),city=data.city.strip())
     selected=db.scalars(select(Interest).where(Interest.id.in_(data.interest_ids), Interest.archived.is_(False))).all() if data.interest_ids else []
     if len(selected)!=len(set(data.interest_ids)): raise HTTPException(400,"Один або кілька інтересів не знайдено")
-    user.interests=selected
-    db.add(user)
-    try:
-        db.flush()
-        db.execute(user_profiles.insert().values(user_id=user.id))
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        if db.scalar(select(User.id).where(User.email == email)) is not None:
-            raise HTTPException(409, "Ця електронна адреса вже зареєстрована")
-        raise
-    db.refresh(user)
-    start_session(response, request, db, user)
-    security.set_device_cookie(response, user.id)
-    return {"user":user_dict(user)}
+    password_hash=hash_password(data.password)
+    existing=db.scalar(select(User).where(User.email==email))
+    if existing is None:
+        user=User(name=data.name.strip(),email=email,password_hash=password_hash,city=data.city.strip())
+        user.interests=selected
+        db.add(user)
+        try:
+            db.flush()
+            db.execute(user_profiles.insert().values(user_id=user.id))
+            db.commit()
+        except IntegrityError:
+            db.rollback()  # паралельна реєстрація тієї самої адреси: далі як для наявного акаунта
+            existing=db.scalar(select(User).where(User.email==email))
+            if existing is None: raise
+        else:
+            account_recovery.send_verification(db, background, request, user)
+            return account_recovery.NEUTRAL
+    account_recovery.send_account_exists(db, background, request, existing)
+    return account_recovery.NEUTRAL
 
 @app.post("/api/auth/login")
 def login(data: LoginIn, request: Request, response: Response, db: Session=Depends(get_db)):
@@ -388,13 +380,23 @@ def login(data: LoginIn, request: Request, response: Response, db: Session=Depen
         buckets.append(("login_email", email))
     for bucket, key in buckets:
         security.enforce(db, bucket, key)
-    valid = verify_password(data.password, user.password_hash if user else _DUMMY_HASH) and user is not None
+    stored = user.password_hash if user else _DUMMY_HASH
+    valid = verify_password(data.password, stored) and user is not None
     if not valid: raise HTTPException(401,"Неправильний email або пароль")
     for bucket, key in buckets:
         security.forgive(db, bucket, key)
+    if passwords.needs_rehash(stored):
+        # SEC-008: старий PBKDF2 (або застарілі параметри) → Argon2id. Умова на старий хеш не дає
+        # перезаписати пароль, який паралельно змінили через відновлення.
+        db.execute(update(User).where(User.id == user.id, User.password_hash == stored)
+                   .values(password_hash=hash_password(data.password)))
+        db.commit()
+        db.refresh(user)
     if user.status != "active":
         # Статус розкривається лише після правильного пароля; сесія не створюється.
         raise ApiError(403, "account_suspended", "Акаунт заблоковано адміністратором")
+    if user.email_verified_at is None:
+        raise ApiError(403, "email_unverified", "Спершу підтвердь email за посиланням з листа. Лист можна надіслати ще раз.")
     start_session(response, request, db, user)
     security.set_device_cookie(response, user.id)
     return {"user":user_dict(user)}
@@ -416,7 +418,7 @@ def logout_all(response: Response, auth: security.Auth = Depends(current_auth), 
     return {"status":"ok"}
 
 @app.post("/api/me/password")
-def change_password(data: PasswordIn, request: Request, response: Response, auth: security.Auth = Depends(current_auth), db: Session = Depends(get_db)):
+def change_password(data: PasswordIn, request: Request, response: Response, background: BackgroundTasks, auth: security.Auth = Depends(current_auth), db: Session = Depends(get_db)):
     user = auth.user
     security.enforce(db, "password_user", str(user.id))
     if not verify_password(data.current_password, user.password_hash):
@@ -427,7 +429,9 @@ def change_password(data: PasswordIn, request: Request, response: Response, auth
     user.token_version += 1
     # Every earlier session dies, including this one; the caller continues on a fresh session.
     security.revoke_user_sessions(db, user.id)
+    account_recovery.revoke_tokens(db, user.id)
     db.commit()
+    background.add_task(mailer.deliver, mailer.password_changed_mail(user.email, user.name))
     if auth.via_cookie:
         start_session(response, request, db, user)
     return {"status":"ok"}
@@ -1002,5 +1006,5 @@ def activity_page(activity_id: str):
 
 @app.get("/{page}",include_in_schema=False)
 def frontend_page(page:str):
-    if page not in {"explore","how","profile","my-activities","chats","welcome","admin","people","friends","notifications"}: raise HTTPException(404,"Сторінку не знайдено")
+    if page not in {"explore","how","profile","my-activities","chats","welcome","admin","people","friends","notifications","verify-email","reset-password","forgot-password"}: raise HTTPException(404,"Сторінку не знайдено")
     return index()

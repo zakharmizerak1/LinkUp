@@ -49,6 +49,17 @@ def prepare_sqlite(database_engine=engine):
             connection.execute(text("ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'user'"))
         if "token_version" not in user_columns:
             connection.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
+        if "email_verified_at" not in user_columns:
+            # Акаунти, створені до обов'язкового підтвердження email, лишаються робочими (як у міграції 0011).
+            connection.execute(text("ALTER TABLE users ADD COLUMN email_verified_at DATETIME"))
+            connection.execute(text("UPDATE users SET email_verified_at = created_at"))
+        tokens_sql = connection.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='account_tokens'").scalar() or ""
+        if "kind = 'reset' AND" in tokens_sql and not connection.exec_driver_sql("SELECT 1 FROM account_tokens LIMIT 1").first():
+            # Стара перевірка дозволяла лише 'reset'. Таблиця порожня (відновлення раніше не працювало),
+            # тож її безпечно перестворити з новою перевіркою.
+            connection.exec_driver_sql("DROP TABLE account_tokens")
+            Base.metadata.tables["account_tokens"].create(connection)
 
         # Legacy SQLite files are upgraded additively; PostgreSQL uses Alembic.
         columns = {

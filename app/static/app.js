@@ -23,6 +23,7 @@ import { friendsPage } from './js/pages/friends.js';
 import { notificationsPage } from './js/pages/notifications.js';
 import { renderOnboarding } from './js/pages/onboarding.js';
 import { renderAuth } from './js/pages/auth.js';
+import { renderForgotPassword, renderResetPassword, renderVerifyEmail } from './js/pages/account.js';
 
 route('/', homePage);
 route('/explore', explorePage);
@@ -49,6 +50,18 @@ route('/welcome', {
     return () => { delete document.body.dataset.layout; };
   },
 });
+// Листи підтвердження й відновлення (FR-004, FR-006): окрема «фокусна» розкладка без навігації застосунку.
+const focusPage = (title, render) => ({
+  title,
+  render(container, ctx) {
+    document.body.dataset.layout = 'focus';
+    render(container, ctx);
+    return () => { delete document.body.dataset.layout; };
+  },
+});
+route('/forgot-password', focusPage('Відновлення пароля', renderForgotPassword));
+route('/reset-password', focusPage('Новий пароль', renderResetPassword));
+route('/verify-email', focusPage('Підтвердження email', renderVerifyEmail));
 fallback({
   title: 'Сторінку не знайдено',
   render(container) {

@@ -28,6 +28,8 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     # FR-044 / AUTH-12: заблокований адміністратором акаунт не входить і втрачає сесії.
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active")
+    # FR-006 / Q02: вхід дозволено лише з підтвердженою адресою; NULL — лист ще не підтверджено.
+    email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     __table_args__ = (
         CheckConstraint("email = lower(trim(email))", name="ck_users_email_normalized"),
         CheckConstraint("status IN ('active','suspended')", name="ck_users_status"),
@@ -218,7 +220,9 @@ account_tokens = Table(
     Column("issued_at", UTCDateTime(), nullable=False),
     Column("expires_at", UTCDateTime(), nullable=False),
     Column("consumed_at", UTCDateTime()),
-    CheckConstraint("kind = 'reset' AND length(token_digest) = 32 AND expires_at > issued_at AND (consumed_at IS NULL OR consumed_at >= issued_at)", name="ck_account_tokens_validity"),
+    CheckConstraint("kind IN ('reset','verify') AND length(token_digest) = 32 AND expires_at > issued_at AND (consumed_at IS NULL OR consumed_at >= issued_at)", name="ck_account_tokens_validity"),
+    Index("ix_account_tokens_open", "user_id", "kind",
+          postgresql_where=text("consumed_at IS NULL"), sqlite_where=text("consumed_at IS NULL")),
 )
 
 moderation_actions = Table(

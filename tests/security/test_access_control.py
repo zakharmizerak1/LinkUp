@@ -12,7 +12,7 @@ from sqlalchemy import text
 
 import app.main as main
 
-from .conftest import activity_payload, auth, register, reset_limits, session_token, utc_now
+from .conftest import register_verified, activity_payload, auth, register, reset_limits, session_token, utc_now
 
 PROTECTED = [
     ("get", "/api/me"),
@@ -178,8 +178,8 @@ def test_regular_user_cannot_admin_delete(client, world):
 
 def test_role_cannot_be_escalated_through_registration_or_profile(client):
     reset_limits(client)
-    response = client.post("/api/auth/register", json={"name": "Хакер", "email": "x@example.com", "password": "password123", "role": "admin", "token_version": -1})
-    assert response.status_code == 201 and response.json()["user"]["role"] == "user"
+    response = register_verified(client, {"name": "Хакер", "email": "x@example.com", "password": "password123", "role": "admin", "token_version": -1})
+    assert response.json()["user"]["role"] == "user"
     assert "token" not in response.json()
     token = session_token(client, response)
     updated = client.put("/api/me", headers=auth(token), json={"name": "Хакер", "role": "admin", "email": "admin@example.com", "id": 1})

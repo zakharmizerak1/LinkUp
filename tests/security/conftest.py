@@ -21,7 +21,7 @@ from app import security  # noqa: E402
 from app.database import Base, create_database_engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Category, Interest  # noqa: E402
-from tests.browser import ORIGIN, browser_like, session_token  # noqa: E402,F401
+from tests.browser import ORIGIN, browser_like, mail_token, register_verified, session_token  # noqa: E402,F401
 
 PASSWORD = "password123"
 
@@ -67,8 +67,7 @@ def auth(token):
 
 def register(client, email, name="Тестовий користувач"):
     reset_limits(client)  # registration limit is per IP; tests must not trip it by accident
-    response = client.post("/api/auth/register", json={"name": name, "email": email, "password": PASSWORD, "city": "Львів"})
-    assert response.status_code == 201, response.text
+    response = register_verified(client, {"name": name, "email": email, "password": PASSWORD, "city": "Львів"})
     return session_token(client, response)
 
 

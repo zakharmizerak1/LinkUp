@@ -31,7 +31,7 @@ try:
             db.execute(districts.insert().values(name=name))
     db.flush()
     if not args.catalog_only and not db.scalar(select(User).where(User.email=="demo@linkup.local")):
-        demo=User(name="Олена",email="demo@linkup.local",password_hash=hash_password("demo12345"),city="Львів",bio="Люблю активні вихідні й нові знайомства.")
+        demo=User(name="Олена",email="demo@linkup.local",password_hash=hash_password("demo12345"),city="Львів",email_verified_at=utc_now(),bio="Люблю активні вихідні й нові знайомства.")
         demo.interests=list(db.scalars(select(Interest).where(Interest.name.in_(["Кіно","Прогулянки","Фотографія"]))))
         db.add(demo); db.flush()
         samples=[("Вечірня прогулянка центром","Прогулянка й кава в хорошій компанії.","Прогулянки","площа Ринок",2),

@@ -12,6 +12,11 @@ export const auth = {
   logoutAll: () => api('/auth/logout-all', { method: 'POST' }),
   /** Стан сесії без 401 для гостя; заодно оновлює CSRF-cookie. */
   session: () => api('/auth/session'),
+  // FR-004/FR-006: відповіді на запити листів нейтральні (202), токени — лише з фрагмента адреси листа.
+  resendVerification: (email) => api('/auth/verification', json('POST', { email })),
+  verifyEmail: (token) => api('/auth/verify-email', json('POST', { token })),
+  requestReset: (email) => api('/auth/password-reset', json('POST', { email })),
+  confirmReset: (token, newPassword) => api('/auth/password-reset/confirm', json('POST', { token, new_password: newPassword })),
 };
 
 export const me = {

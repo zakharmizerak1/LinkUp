@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toApiError, STATUS_MESSAGES } from '../../app/static/js/api/errors.js';
-import { safeUrl, safeNextPath, positiveInt } from '../../app/static/js/core/url.js';
+import { safeUrl, safeNextPath, positiveInt, takeFragmentToken } from '../../app/static/js/core/url.js';
 
 const headers = (map) => ({ get: (k) => map[k] ?? null });
 
@@ -67,4 +67,19 @@ test('safeNextPath захищає від відкритого перенапра
 test('positiveInt приймає лише додатні цілі ID', () => {
   assert.equal(positiveInt('12'), 12);
   for (const bad of ['0', '-1', '1.5', '1e3', '12abc', '<b>', '9999999999']) assert.equal(positiveInt(bad), null, bad);
+});
+
+test('токен листа береться лише з фрагмента й одразу зникає з адреси', () => {
+  const calls = [];
+  const hist = { state: null, replaceState: (...args) => calls.push(args) };
+  const token = 'A'.repeat(43);
+  assert.equal(takeFragmentToken({ hash: `#token=${token}`, pathname: '/reset-password', search: '' }, hist), token);
+  assert.deepEqual(calls, [[null, '', '/reset-password']]);
+  assert.equal(takeFragmentToken({ hash: '#token=<script>', pathname: '/verify-email', search: '' }, hist), '');
+  assert.equal(takeFragmentToken({ hash: '', pathname: '/verify-email', search: '?token=x' }, hist), '');
+});
+
+test('стабільний код помилки сервера доступний frontend, сміття відкидається', () => {
+  assert.equal(toApiError(403, { detail: 'Підтвердь email', code: 'email_unverified' }).code, 'email_unverified');
+  assert.equal(toApiError(400, { detail: 'x', code: '<img onerror=1>' }).code, null);
 });

@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from app.database import Base, create_database_engine, prepare_sqlite
 from app.models import Category, Conversation, JoinRequest, User
 
+HEAD = "0011_email_verification"
+
 
 def test_postgresql_upgrade_check_and_downgrade(alembic_config):
     config = alembic_config
@@ -90,7 +92,7 @@ def test_migration_graph_has_a_single_head():
     from alembic.script import ScriptDirectory
 
     script = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert script.get_heads() == ["0010_account_status"]
+    assert script.get_heads() == [HEAD]
     merge = script.get_revision("0005_merge_listing_rate_limits")
     assert set(merge.down_revision) == {"0004_listing_indexes", "0004_claude_rate_limits"}
 

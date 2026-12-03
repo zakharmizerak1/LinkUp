@@ -10,6 +10,16 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 os.environ.setdefault("LINKUP_SECRET", secrets.token_urlsafe(48))
 # The TestClient talks plain HTTP to http://testserver, so the suite runs in explicit development mode.
 os.environ.setdefault("LINKUP_ENV", "development")
+# Листи лишаються в пам'яті процесу (app.mailer.OUTBOX): тести читають з них посилання підтвердження.
+os.environ.setdefault("LINKUP_MAIL_BACKEND", "memory")
+
+
+@pytest.fixture(autouse=True)
+def _empty_outbox():
+    from app import mailer
+    mailer.OUTBOX.clear()
+    yield
+    mailer.OUTBOX.clear()
 
 
 @pytest.fixture

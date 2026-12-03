@@ -281,6 +281,11 @@ RULES: dict[str, Rule] = {
     "login_ip": _rule("login_ip", 30, 15 * 60),            # failed logins from one IP, any email
     "login_email": _rule("login_email", 100, 3600),        # failed logins for one email, all IPs
     "register_ip": _rule("register_ip", 5, 3600),
+    "recovery_ip": _rule("recovery_ip", 10, 3600),         # reset / resend-verification requests per IP
+    "mail_email": _rule("mail_email", 3, 3600),            # account mails to one address (silent limit)
+    "token_ip": _rule("token_ip", 30, 3600),               # attempts to use email links per IP
+    "photo_upload_hour": _rule("photo_upload_hour", 20, 3600),
+    "search_history_minute": _rule("search_history_minute", 30, 60),
     "password_user": _rule("password_user", 5, 3600),      # password change attempts
     "search": _rule("search", 120, 60),                    # catalogue reads per user or IP
     "message_minute": _rule("message_minute", 20, 60),

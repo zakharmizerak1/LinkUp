@@ -484,3 +484,11 @@ tr:last-child td { border-bottom: 0; }
 .bar-cell { display: flex; align-items: center; gap: var(--space-2); }
 .bar-track { flex: 1; block-size: 0.75rem; border-radius: 999px; background: var(--color-surface-sunken); overflow: hidden; }
 .bar { display: block; block-size: 100%; background: var(--color-primary); border-radius: inherit; }
+
+/* Підтвердження email і відновлення пароля */
+.check-mail { text-align: center; align-items: center; }
+.check-mail > .icon-lg { color: var(--color-primary, currentColor); }
+.check-mail h1, .check-mail h2 { margin: 0; }
+.check-mail .btn-block { width: 100%; }
+.icon.spin { animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .icon.spin { animation: none; } }

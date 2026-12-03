@@ -10,7 +10,7 @@ import { field, validate, showServerError, formError, submitButton, withBusy } f
 import { toast } from '../components/toast.js';
 import { brandLogo } from '../components/layout.js';
 
-function passwordField(options) {
+export function passwordField(options) {
   const f = field({ type: 'password', name: 'password', label: 'Пароль', required: true, maxlength: 128, ...options });
   const toggle = h('button', { type: 'button', class: 'btn btn-icon btn-ghost', 'aria-label': 'Показати пароль', 'aria-pressed': 'false' }, icon('eye'));
   toggle.addEventListener('click', () => {
@@ -24,6 +24,27 @@ function passwordField(options) {
   f.input.replaceWith(group);
   group.append(f.input, toggle);
   return f;
+}
+
+/** Картка «перевір пошту» з повторним надсиланням листа (відповідь сервера завжди нейтральна). */
+export function checkMailPanel(email, { title = 'Перевір пошту', lead } = {}) {
+  const status = h('p', { class: 'muted small', role: 'status', 'aria-live': 'polite' });
+  const resend = h('button', { type: 'button', class: 'btn btn-secondary btn-block' }, 'Надіслати лист ще раз');
+  resend.addEventListener('click', async () => {
+    try {
+      await withBusy(resend, () => authApi.resendVerification(email));
+      status.textContent = 'Якщо адреса потребує підтвердження, новий лист уже в дорозі. Попереднє посилання більше не діє.';
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  });
+  return h('div', { class: 'stack check-mail', id: 'check-mail' },
+    icon('mail', 'icon icon-lg'),
+    h('h2', { tabindex: '-1' }, title),
+    h('p', {}, lead || 'Ми надіслали лист на ', lead ? null : h('strong', {}, email), lead ? null : '. Перейди за посиланням у ньому, щоб підтвердити адресу, а потім увійди.'),
+    h('p', { class: 'muted small' }, 'Посилання одноразове й діє 24 години. Не бачиш листа? Перевір папку «Спам».'),
+    resend, status,
+    h('a', { class: 'btn btn-ghost btn-block', href: '/welcome?auth=login' }, 'До входу'));
 }
 
 export async function finishSignIn(data, next) {
@@ -59,6 +80,7 @@ export function renderAuth(container, query) {
         ? 'Потрібен, щоб подавати заявки, створювати плани й писати в чатах.'
         : 'Продовж там, де зупинився(-лася).'),
       form,
+      mode === 'login' ? h('p', { class: 'auth-switch' }, h('a', { href: '/forgot-password' }, 'Забув(-ла) пароль?')) : null,
       h('p', { class: 'auth-switch' }, mode === 'signup' ? 'Вже маєш акаунт? ' : 'Немає акаунта? ', h('a', { href: switchHref }, mode === 'signup' ? 'Увійти' : 'Зареєструватися')),
       mode === 'signup' ? h('p', { class: 'muted small' }, 'Хочеш спершу обрати інтереси? ', h('a', { href: '/welcome' }, 'Пройди коротку анкету')) : null)));
 
@@ -70,15 +92,17 @@ export function renderAuth(container, query) {
     try {
       if (mode === 'signup') {
         const draft = getOnboardingDraft();
-        const data = await withBusy(submit, () => authApi.register({
+        await withBusy(submit, () => authApi.register({
           name: form.elements.name.value.trim(), email, password,
           city: form.elements.city.value.trim(),
           interest_ids: Array.isArray(draft.interest_ids) ? draft.interest_ids : [],
         }));
+        // Сервер відповідає однаково для нової й наявної адреси (SEC-007): далі — підтвердження з листа.
         if (Array.isArray(draft.category_ids)) saveCategoryPrefs(draft.category_ids);
         clearOnboardingDraft();
-        await finishSignIn(data, next);
-        toast('Акаунт створено. Ласкаво просимо!');
+        const card = container.querySelector('.auth-card');
+        card.replaceChildren(checkMailPanel(email));
+        card.querySelector('h2')?.focus();
       } else {
         const data = await withBusy(submit, () => authApi.login({ email, password }));
         await finishSignIn(data, next);
@@ -86,6 +110,12 @@ export function renderAuth(container, query) {
       }
     } catch (error) {
       form.elements.password.value = '';
+      if (error.code === 'email_unverified') {
+        const card = container.querySelector('.auth-card');
+        card.replaceChildren(checkMailPanel(email, { title: 'Підтвердь email', lead: error.message }));
+        card.querySelector('h2')?.focus();
+        return;
+      }
       showServerError(form, error);
     }
   });

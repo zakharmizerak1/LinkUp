@@ -20,6 +20,8 @@ export class ApiError extends Error {
     this.fields = fields;
     this.kind = extra.kind || kindFor(status);
     this.retryAfter = extra.retryAfter ?? null;
+    /** Стабільний код сервера (`email_unverified`, `invalid_token`, …) або null. */
+    this.code = extra.code ?? null;
   }
 }
 
@@ -125,7 +127,8 @@ export function toApiError(status, data = {}, headers = null) {
       ? `Забагато спроб. Спробуй ще раз через ${Math.max(1, retryAfter)} с.`
       : `Забагато спроб. Спробуй ще раз через ${Math.ceil(retryAfter / 60)} хв.`;
   }
-  return new ApiError(status, message, fields, { retryAfter });
+  const code = typeof data?.code === 'string' && /^[a-z_]{1,40}$/.test(data.code) ? data.code : null;
+  return new ApiError(status, message, fields, { retryAfter, code });
 }
 
 export const networkError = () => new ApiError(0, STATUS_MESSAGES[0]);

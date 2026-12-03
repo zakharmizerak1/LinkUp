@@ -21,12 +21,12 @@ def vuln(sec_id, reason):
 
 # --- Passwords, login and rate limiting -------------------------------------------------------
 
-def test_password_is_stored_as_salted_pbkdf2_hash(client):
+def test_password_is_stored_as_salted_argon2id_hash(client):
     register(client, "alice@example.com")
     register(client, "bob@example.com")
     with client.session_factory() as db:
         hashes = [row[0] for row in db.execute(text("SELECT password_hash FROM users ORDER BY id"))]
-    assert all(h.startswith("pbkdf2_sha256$") and PASSWORD not in h for h in hashes)
+    assert all(h.startswith("$argon2id$v=19$m=19456,t=2,p=1$") and PASSWORD not in h for h in hashes)
     assert hashes[0] != hashes[1]
 
 
@@ -54,18 +54,21 @@ def test_password_policy_bounds(client):
 def test_auth_responses_never_contain_password_hash(client):
     reset_limits(client)
     body = client.post("/api/auth/register", json={"name": "Аліса", "email": "alice@example.com", "password": PASSWORD}).text
-    assert "pbkdf2" not in body and "password" not in body.lower()
+    assert "argon2" not in body and "password" not in body.lower()
     reset_limits(client)
     body = client.post("/api/auth/login", json={"email": "alice@example.com", "password": PASSWORD}).text
-    assert "pbkdf2" not in body
+    assert "argon2" not in body and "pbkdf2" not in body
 
 
-@vuln("SEC-007", "registration reveals whether an email is already registered (409 + message)")
 def test_registration_does_not_reveal_existing_accounts(client):
+    """SEC-007 закрито (Q02): однакова відповідь 202 без сесії для наявної й нової адреси."""
     register(client, "alice@example.com")
     reset_limits(client)
-    response = client.post("/api/auth/register", json={"name": "Інша", "email": "alice@example.com", "password": PASSWORD})
-    assert response.status_code != 409 and "зареєстрована" not in response.text
+    existing = client.post("/api/auth/register", json={"name": "Інша", "email": "alice@example.com", "password": PASSWORD})
+    fresh = client.post("/api/auth/register", json={"name": "Нова", "email": "new@example.com", "password": PASSWORD})
+    assert existing.status_code == fresh.status_code == 202
+    assert existing.json() == fresh.json() and "зареєстрована" not in existing.text
+    assert set(existing.cookies) == set(fresh.cookies)
 
 
 def test_rate_limit_does_not_lock_out_other_accounts(client):

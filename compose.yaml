@@ -34,6 +34,21 @@ services:
       PGPASSWORD: "${LINKUP_DB_APP_PASSWORD:?Set LINKUP_DB_APP_PASSWORD}"
       LINKUP_ENV: "${LINKUP_ENV:-}"
       LINKUP_SECRET: "${LINKUP_SECRET:?Set LINKUP_SECRET}"
+      # Посилання в листах будуються лише з цієї адреси, ніколи з заголовка Host.
+      LINKUP_PUBLIC_URL: "${LINKUP_PUBLIC_URL:-http://127.0.0.1:8000}"
+      # Локально — тестовий SMTP Mailpit (листи нікуди не йдуть). Для production задай сервер провайдера.
+      LINKUP_MAIL_BACKEND: smtp
+      LINKUP_SMTP_HOST: "${LINKUP_SMTP_HOST:-mailpit}"
+      LINKUP_SMTP_PORT: "${LINKUP_SMTP_PORT:-1025}"
+      LINKUP_SMTP_SECURITY: "${LINKUP_SMTP_SECURITY:-none}"
+      LINKUP_SMTP_USERNAME: "${LINKUP_SMTP_USERNAME:-}"
+      LINKUP_SMTP_PASSWORD: "${LINKUP_SMTP_PASSWORD:-}"
+      LINKUP_MAIL_FROM: "${LINKUP_MAIL_FROM:-LinkUp <no-reply@linkup.local>}"
+      LINKUP_MEDIA_DIR: /data/media
+      LINKUP_MAP_TILE_URL: "${LINKUP_MAP_TILE_URL:-}"
+      LINKUP_MAP_ATTRIBUTION: "${LINKUP_MAP_ATTRIBUTION:-}"
+    volumes:
+      - media:/data/media
     ports:
       - "127.0.0.1:${LINKUP_PORT:-8000}:8000"
     healthcheck:
@@ -44,6 +59,18 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mailpit:
+        condition: service_started
+
+  # Локальний тестовий SMTP: перехоплює всі листи, вебінтерфейс лише на 127.0.0.1.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:${LINKUP_MAILPIT_PORT:-8025}:8025"
 
 volumes:
   pgdata:
+  media:

@@ -215,7 +215,7 @@ def test_allowed_origins_can_be_configured(client, monkeypatch):
     register_body = {"name": "Аліса", "email": "alice@example.com", "password": PASSWORD}
     assert client.post("/api/auth/register", json=register_body).status_code == 403  # testserver no longer allowed
     response = client.post("/api/auth/register", json=register_body, headers={"Origin": "https://linkup.example"})
-    assert response.status_code == 201
+    assert response.status_code == 202
 
 
 def test_secrets_never_travel_in_bodies(client):
@@ -274,7 +274,7 @@ def test_registration_is_limited_per_ip(client):
     limit = security.RULES["register_ip"].limit
     codes = [client.post("/api/auth/register", json={"name": "Бот", "email": f"bot{i}@example.com", "password": PASSWORD}).status_code
              for i in range(limit + 1)]
-    assert codes[:-1] == [201] * limit and codes[-1] == 429
+    assert codes[:-1] == [202] * limit and codes[-1] == 429
 
 
 def test_search_is_limited(client, monkeypatch):
@@ -354,11 +354,13 @@ def test_production_refuses_to_invent_a_secret(tmp_path):
     import sys
 
     env = {k: v for k, v in os.environ.items() if k not in {"LINKUP_ENV", "LINKUP_SECRET"}}
-    env.update(DATABASE_URL="sqlite://", LINKUP_SECRET_FILE=str(tmp_path / "secret"))
+    env.update(DATABASE_URL="sqlite://", LINKUP_SECRET_FILE=str(tmp_path / "secret"),
+               LINKUP_MAIL_BACKEND="smtp", LINKUP_SMTP_HOST="smtp.example", LINKUP_PUBLIC_URL="https://linkup.example")
     run = subprocess.run([sys.executable, "-c", "import app.main"], env=env, capture_output=True, text=True)
     assert run.returncode != 0 and "LINKUP_SECRET is required" in run.stderr
     assert not (tmp_path / "secret").exists()
     env["LINKUP_ENV"] = "development"
+    env["LINKUP_MAIL_BACKEND"] = "memory"
     assert subprocess.run([sys.executable, "-c", "import app.main"], env=env).returncode == 0
 
 
