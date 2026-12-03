@@ -509,7 +509,7 @@ tr:last-child td { border-bottom: 0; }
 .chat-group-title { margin: var(--space-2) 0 0; font-size: var(--text-caption); font-weight: 700; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 
 /* Сповіщення, лічильники, відгуки й графіки адмінки (функціональний етап) */
-.count-badge { display: inline-grid; place-items: center; min-inline-size: 1.25rem; block-size: 1.25rem; padding-inline: 0.3rem; margin-inline-start: var(--space-1); border-radius: 999px; background: var(--color-primary); color: #fff; font-size: 0.75rem; font-weight: 700; line-height: 1; vertical-align: middle; }
+.count-badge { display: inline-grid; place-items: center; min-inline-size: 1.25rem; block-size: 1.25rem; padding-inline: 0.3rem; margin-inline-start: var(--space-1); border-radius: 999px; background: var(--color-signal); color: var(--color-on-signal); box-shadow: 0 0 0 2px var(--color-text); font-size: 0.75rem; font-weight: 700; line-height: 1; vertical-align: middle; }
 .bell { position: relative; }
 .bell .count-badge { position: absolute; inset-block-start: 0; inset-inline-end: 0; margin: 0; }
 .notification-list, .review-list { display: grid; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
@@ -579,17 +579,19 @@ tr:last-child td { border-bottom: 0; }
 .map-frame .leaflet-container { font: inherit; }
 .map-frame .leaflet-container a { color: var(--color-primary); }
 .leaflet-container .leaflet-control-attribution { font-size: 0.6875rem; }
-.map-pin { display: grid; place-items: center; border-radius: 50%; background: var(--color-primary); color: #fff;
-  border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35); font-weight: 700; font-size: 0.8125rem; }
-.map-pin-approx { background: var(--color-text-muted); }
+/* Мітки карти — «зупинки»: сталі кольори поверх тайлів, однакові в обох темах. */
+.map-pin, .leaflet-marker-icon.map-pin { display: grid; place-items: center; background: #0d0d0d; color: #ffd400;
+  border: 2px solid #ffd400; font-family: var(--font-display); font-weight: 800; font-size: 0.8125rem; }
+.map-pin-approx { background: #f2f0ea; color: #0d0d0d; border: 2px dashed #0d0d0d; }
+.map-pin.is-active { background: #ffd400; color: #0d0d0d; border-color: #0d0d0d; }
 .map-pin:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 path.map-area { fill: var(--color-text-muted); fill-opacity: 0.12; stroke: var(--color-text-muted); stroke-width: 1; stroke-dasharray: 4 4; }
-path.map-radius-area { fill: var(--color-primary); fill-opacity: 0.06; stroke: var(--color-primary); stroke-width: 1.5; stroke-dasharray: 6 4; }
+path.map-radius-area { fill: #ffd400; fill-opacity: 0.12; stroke: #0d0d0d; stroke-width: 1.5; stroke-dasharray: 6 4; }
 .map-popup-body { display: grid; gap: var(--space-1); }
 .map-popup-body p { margin: 0; }
 .map-popup-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
 .map-sync-list { list-style: none; padding: 0; }
-.map-sync-list li { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; padding-block: 2px; border-radius: var(--radius-sm); }
+.map-sync-list li { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; padding-block: 2px; }
 .map-sync-list li.is-active { background: var(--color-primary-soft); }
 @media (prefers-reduced-motion: reduce) { .leaflet-fade-anim .leaflet-tile, .leaflet-zoom-anim .leaflet-zoom-animated { transition: none !important; } }
 
