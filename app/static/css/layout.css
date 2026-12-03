@@ -8,66 +8,70 @@
   position: sticky;
   top: 0;
   z-index: 30;
-  border-bottom: 1px solid var(--color-line);
+  border-bottom: var(--rule-w) solid var(--color-rule);
   background: var(--color-bg);
 }
 .header-inner { display: flex; align-items: center; gap: var(--space-4); min-height: 4rem; }
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
   min-height: var(--target-min);
   color: var(--color-text);
-  font-family: var(--font-serif);
+  font-family: var(--font-display);
   font-size: 1.375rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 800;
+  letter-spacing: -0.03em;
   text-decoration: none;
 }
-.brand-mark { width: 1.75rem; height: 1.75rem; }
-.brand-mark .mark-a { fill: var(--color-primary); }
-.brand-mark .mark-b { fill: var(--color-secondary); fill-opacity: 0.85; mix-blend-mode: multiply; }
-:root[data-theme="dark"] .brand-mark .mark-b { mix-blend-mode: screen; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .brand-mark .mark-b { mix-blend-mode: screen; } }
+.brand-up { margin-left: 0.125rem; padding: 0 0.25rem; background: var(--color-signal); color: var(--color-on-signal); }
+.brand:hover { text-decoration: none; }
 .main-nav { display: none; }
-.main-nav ul { display: flex; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.main-nav ul { display: flex; gap: 0; margin: 0; padding: 0; list-style: none; }
 .main-nav a {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-1);
   min-height: var(--target-min);
   padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  font-weight: 500;
+  color: var(--color-text);
+  font-size: var(--text-small);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
   text-decoration: none;
+  transition: background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
-.main-nav a:hover { color: var(--color-text); }
-.main-nav a[aria-current="page"] { color: var(--color-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--color-primary); border-radius: 0; }
-.header-actions { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.main-nav a:hover { background: var(--color-surface-sunken); }
+.main-nav a[aria-current="page"] { background: var(--color-text); color: var(--color-bg); }
+.header-actions { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
 .header-actions .desktop-only { display: none; }
-.user-button { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target-min); padding: 0 var(--space-2) 0 0.25rem; border: 1px solid transparent; border-radius: var(--radius-full); background: none; }
-.user-button:hover { border-color: var(--color-line); }
-.user-button .name { display: none; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.header-actions .btn-primary { --btn-bg: var(--color-signal); --btn-fg: var(--color-on-signal); --btn-border: var(--color-signal); font-family: var(--font-display); font-size: var(--text-small); text-transform: uppercase; }
+.user-button { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--target-min); padding: 0 var(--space-2) 0 0; border: 2px solid transparent; background: none; }
+.user-button:hover { border-color: var(--color-rule); }
+.user-button .name { display: none; max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 
 @media (min-width: 1024px) {
-  .main-nav { display: block; margin-left: var(--space-6); }
+  .main-nav { display: block; margin-left: var(--space-4); }
   .header-actions .desktop-only { display: inline-flex; }
   .user-button .name { display: inline; }
 }
+@media (min-width: 1024px) and (max-width: 1279px) { .main-nav a { padding-inline: var(--space-2); letter-spacing: 0; } .user-button .name { display: none; } }
 
-/* ---------- Нижня навігація (мобільний) ---------- */
+/* ---------- Нижня навігація (мобільний): чорна смуга з жовтою дією ---------- */
 :root { --bottom-nav-h: 0px; }
 @media (max-width: 1023px) { :root { --bottom-nav-h: 4rem; } }
 .bottom-nav {
   position: fixed;
   inset: auto 0 0;
   z-index: 30;
-  border-top: 1px solid var(--color-line);
-  background: var(--color-surface);
+  border-top: var(--rule-w) solid var(--color-signal);
+  background: #0d0d0d;
   padding-bottom: env(safe-area-inset-bottom);
 }
 .bottom-nav ul { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0; padding: 0; list-style: none; }
 .bottom-nav a, .bottom-nav button {
+  position: relative;
   display: grid;
   justify-items: center;
   align-content: center;
@@ -76,14 +80,21 @@
   height: 4rem;
   border: 0;
   background: none;
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  font-weight: 500;
+  color: #b9b6ad;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
   text-decoration: none;
+  transition: color var(--dur-fast) ease, transform var(--dur-press) var(--ease-out);
 }
-.bottom-nav a[aria-current="page"] { color: var(--color-primary); font-weight: 700; }
+.bottom-nav a:active, .bottom-nav button:active { transform: scale(0.96); }
+.bottom-nav a[aria-current="page"] { color: #ffd400; }
 .bottom-nav a[aria-current="page"] .icon { stroke-width: 2.25; }
-.bottom-nav .create .icon { width: 2.25rem; height: 2.25rem; padding: 0.4rem; border-radius: 50%; background: var(--color-primary); color: var(--color-on-primary); }
+.bottom-nav :focus-visible { outline-color: #ffd400; outline-offset: -3px; }
+.bottom-nav .create .icon { width: 3rem; height: 2.25rem; padding: 0.4rem 0.75rem; background: #ffd400; color: #0d0d0d; }
+.bottom-nav .create button { color: #ffd400; }
+.bottom-nav .count-badge { position: absolute; top: 0.4rem; left: calc(50% + 0.5rem); }
 @media (min-width: 1024px) { .bottom-nav { display: none; } }
 
 /* ---------- Основна область ---------- */
@@ -91,10 +102,10 @@ main { min-height: calc(100dvh - 4rem); padding-bottom: calc(var(--bottom-nav-h)
 main:focus { outline: none; }
 .page { padding-top: var(--space-8); }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-8); }
-.page-head p { color: var(--color-text-muted); margin-top: var(--space-2); }
+.page-head p { color: var(--color-text-muted); margin-top: var(--space-3); font-weight: 500; }
 .section { padding-block: var(--space-12); }
 .section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-6); }
-.section + .section { border-top: 1px solid var(--color-line); }
+.section + .section { border-top: var(--rule-w) solid var(--color-rule); }
 
 /* Перехід між сторінками (View Transitions) */
 ::view-transition-old(root) { animation: vt-out var(--dur-press) ease both; }
@@ -103,12 +114,13 @@ main:focus { outline: none; }
 @keyframes vt-in { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------- Підвал ---------- */
-.site-footer { margin-top: var(--space-12); padding-block: var(--space-8) calc(var(--bottom-nav-h) + var(--space-8)); border-top: 1px solid var(--color-line); font-size: var(--text-small); color: var(--color-text-muted); }
+.site-footer { margin-top: var(--space-12); padding-block: var(--space-6) calc(var(--bottom-nav-h) + var(--space-8)); border-top: var(--rule-w) solid var(--color-rule); font-size: var(--text-small); color: var(--color-text-muted); }
 .site-footer .container { display: grid; gap: var(--space-3); }
 .site-footer a { display: inline-block; padding-block: 0.25rem; color: inherit; }
+.footer-mark { font-family: var(--font-display); font-weight: 800; color: var(--color-text); }
 .footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); }
-.credits { font-size: var(--text-caption); max-width: 62ch; }
-.footer-row > span:first-child { max-width: 60ch; }
+.credits { font-size: var(--text-caption); max-width: 72ch; }
+.footer-row > span:first-child { max-width: 64ch; }
 main + .site-footer { margin-top: 0; }
 
 /* ---------- Зменшений рух ---------- */

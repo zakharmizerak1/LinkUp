@@ -115,8 +115,8 @@ async function start() {
   subscribe(chrome);
 
   try {
-    const [categories, interests] = await Promise.all([lookups.categories(), lookups.interests()]);
-    setState({ categories, interests });
+    const [categories, interests, districts] = await Promise.all([lookups.categories(), lookups.interests(), lookups.districts()]);
+    setState({ categories, interests, districts });
   } catch { /* сторінки покажуть власну помилку з повтором */ }
   try {
     // Один запит без 401 для гостя: чи жива cookie-сесія, плюс свіжий CSRF-токен.

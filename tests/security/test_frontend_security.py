@@ -77,7 +77,7 @@ def test_static_assets_served_with_safe_types(client):
     assert "javascript" in module.headers["content-type"], "ES modules need a JavaScript MIME type"
     assert module.headers["x-content-type-options"] == "nosniff"
     for path in ["/static/js/core/dom.js", "/static/css/tokens.css", "/static/icons.svg", "/static/favicon.svg",
-                 "/static/fonts/onest-cyrillic-wght-normal.woff2", "/static/img/photos/view-1280.webp", "/static/design-system.html"]:
+                 "/static/fonts/commissioner-cyrillic-wght-normal.woff2", "/static/fonts/unbounded-cyrillic-wght-normal.woff2", "/static/img/photos/view-1280.webp", "/static/design-system.html"]:
         assert client.get(path).status_code == 200, path
 
 
@@ -90,8 +90,8 @@ def test_index_keeps_csp_and_loads_only_local_modules(client):
 
 
 def test_third_party_assets_ship_with_licenses():
-    assert "SIL Open Font License" in (STATIC / "fonts" / "OFL-Onest.txt").read_text(encoding="utf-8")
-    assert "SIL Open Font License" in (STATIC / "fonts" / "OFL-Literata.txt").read_text(encoding="utf-8")
+    assert "SIL Open Font License" in (STATIC / "fonts" / "OFL-Unbounded.txt").read_text(encoding="utf-8")
+    assert "SIL Open Font License" in (STATIC / "fonts" / "OFL-Commissioner.txt").read_text(encoding="utf-8")
     assert "ISC License" in (STATIC / "LICENSE-lucide.txt").read_text(encoding="utf-8")
     credits = (STATIC / "img" / "photos" / "CREDITS.txt").read_text(encoding="utf-8")
     for name in ["cafe", "park", "square", "view"]:

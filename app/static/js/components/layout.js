@@ -17,16 +17,10 @@ const afterCreate = (activity) => {
   if (activity?.id) navigate(activityHref(activity.id));
 };
 
-/** Знак LinkUp: два кола, що перетинаються, — «зустріч». SVG через createElementNS, без innerHTML. */
+/** Словесний знак LinkUp: «LINK» чорнилом і «UP» на жовтій плашці, як табличка маршруту. */
 export function brandLogo(href = '/') {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('class', 'brand-mark');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('aria-hidden', 'true');
-  const circle = (cx, cls) => { const c = document.createElementNS(ns, 'circle'); c.setAttribute('cx', cx); c.setAttribute('cy', '16'); c.setAttribute('r', '9'); c.setAttribute('class', cls); return c; };
-  svg.append(circle('12', 'mark-a'), circle('20', 'mark-b'));
-  return h('a', { class: 'brand', href, 'aria-label': 'LinkUp — головна' }, svg, h('span', { 'aria-hidden': 'true' }, 'linkup'));
+  return h('a', { class: 'brand', href, 'aria-label': 'LinkUp — головна' },
+    h('span', { 'aria-hidden': 'true' }, 'LINK'), h('span', { class: 'brand-up', 'aria-hidden': 'true' }, 'UP'));
 }
 
 function navItems() {
@@ -37,7 +31,7 @@ function navItems() {
     signedIn ? { href: '/my-activities', label: 'Мої плани', icon: 'clipboard-list' } : null,
     signedIn ? { href: '/people', label: 'Люди', icon: 'users' } : null,
     signedIn ? { href: '/chats', label: 'Чати', icon: 'message-circle', badge: () => countBadge(unread().messages, 'непрочитаних повідомлень') } : null,
-    { href: '/how', label: 'Як це працює', icon: 'info', desktopOnly: true },
+    signedIn ? null : { href: '/how', label: 'Як це працює', icon: 'info', desktopOnly: true },
     isAdmin() ? { href: '/admin', label: 'Адмін', icon: 'shield-check', desktopOnly: true } : null,
   ].filter(Boolean);
 }
@@ -107,10 +101,10 @@ export function renderFooter() {
   const root = document.getElementById('site-footer');
   mount(root, h('div', { class: 'container' },
     h('div', { class: 'footer-row' },
-      h('span', {}, 'LinkUp: компанія для спільних планів у Львові. Навчальний проєкт з дисципліни «Бази даних».'),
+      h('span', {}, h('b', { class: 'footer-mark' }, 'LINKUP'), ' · компанія для спільних планів у Львові. Навчальний проєкт з дисципліни «Бази даних».'),
       h('span', {}, h('a', { href: '/how' }, 'Як це працює'), ' · ', h('a', { href: '/static/design-system.html', dataset: { native: '' } }, 'Дизайн-система'))),
     h('p', { class: 'credits' },
       'Фото: Adam Jones (CC BY-SA 2.0), Maksym Kozlenko, Galvm, Aeou (CC BY-SA 4.0), Wikimedia Commons; зменшено й перекодовано. ',
       h('a', { href: '/static/img/photos/CREDITS.txt', dataset: { native: '' } }, 'Джерела й ліцензії'),
-      '. Шрифти Onest і Literata: SIL OFL 1.1. Іконки Lucide: ISC.')));
+      '. Шрифти Unbounded і Commissioner: SIL OFL 1.1. Іконки Lucide: ISC.')));
 }
