@@ -1,6 +1,6 @@
 # API LinkUp
 
-44 маршрути JSON під `/api`. Інтерактивна документація Swagger — http://127.0.0.1:8780/docs.
+45 маршрутів JSON під `/api`. Інтерактивна документація Swagger — http://127.0.0.1:8780/docs.
 
 **Правила для всіх запитів.** Сесія — cookie `linkup_session`. Запити, що змінюють дані (`POST`, `PUT`, `PATCH`, `DELETE`), мають заголовок `X-CSRF-Token` (його повертають `/api/auth/*`) і власний `Origin`. Помилки — `{"detail": "текст"}`; помилки полів (422) — ще й `{"fields": {"поле": "текст"}}`. Час — ISO 8601 в UTC. Списки з пагінацією — `{items, has_more}` з параметрами `offset` і `limit`.
 
@@ -11,7 +11,7 @@
 | `GET /api/health` | Г | перевірка роботи (для Docker) |
 | **Вхід** | | |
 | `GET /api/auth/session` | Г | поточна сесія: `{user, csrf_token}` або `{user: null}` |
-| `POST /api/auth/register` | Г | реєстрація `{email, password, name, birth_date, district_id}` і вхід |
+| `POST /api/auth/register` | Г | реєстрація `{email, password, name, birth_date, district_id}` (усі поля обов'язкові) і вхід |
 | `POST /api/auth/login` | Г | вхід `{email, password}`; 429 після 5 невдалих спроб |
 | `POST /api/auth/logout` | К | вихід, сесія видаляється |
 | **Довідники** | | |
@@ -45,7 +45,8 @@
 | `DELETE /api/friends/{user_id}` | К | відхилити, скасувати або видалити дружбу |
 | **Повідомлення** | | |
 | `GET /api/messages` | К | діалоги з останнім повідомленням і кількістю непрочитаних |
-| `GET /api/messages/{user_id}` | К | історія діалогу; вхідні позначаються прочитаними |
+| `GET /api/messages/{user_id}` | К | останні 100 повідомлень діалогу; **нічого не змінює** в БД |
+| `POST /api/messages/{user_id}/read` | К | `{up_to_id}` — позначити прочитаними вхідні від `user_id` з id ≤ `up_to_id` (те, що вже показано на екрані); 204 |
 | `POST /api/messages/{user_id}` | К | надіслати `{body}` — лише другу |
 | **Сповіщення** | | |
 | `GET /api/notifications` | К | останні сповіщення |

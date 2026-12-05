@@ -71,9 +71,13 @@ def test_only_host_can_change_activity(host):
 
 def test_complete_only_after_start(host):
     activity_id = create(host)
+    member = register()
+    member.post(f"/api/activities/{activity_id}/requests", json={"message": ""})
     assert host.post(f"/api/activities/{activity_id}/complete").status_code == 409
     sql("UPDATE activities SET starts_at = now() - interval '1 hour' WHERE id = %s", activity_id)
     assert host.post(f"/api/activities/{activity_id}/complete").json() == {"status": "completed"}
+    # FR-09: заявка, що чекала рішення, скасована разом із завершенням плану.
+    assert sql("SELECT status FROM join_requests WHERE activity_id = %s", activity_id) == [("cancelled",)]
 
 
 def test_request_flow_and_location_privacy(host):
