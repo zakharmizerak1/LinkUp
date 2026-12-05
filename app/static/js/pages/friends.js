@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { avatar } from '../components/avatar.js';
 import { districtInfo } from '../components/district-line.js';
 import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
-import { toastError } from '../components/toast.js';
+import { actionButton } from '../components/action-button.js';
 import { requireUser } from './gate.js';
 
 function personRow(person, actions) {
@@ -31,14 +31,7 @@ export const friendsPage = {
       try {
         const { friends, incoming, outgoing } = await api('/friends');
         doneLoading(body);
-        const button = (label, className, method, path) => {
-          const el = h('button', { type: 'button', class: className }, label);
-          el.addEventListener('click', async () => {
-            el.disabled = true;
-            try { await api(path, { method }); load(); } catch (error) { toastError(error.message); el.disabled = false; }
-          });
-          return el;
-        };
+        const button = (label, className, method, path) => actionButton(label, className, () => api(path, { method }), load);
         const group = (id, title, people, actions) => (people.length
           ? h('section', { class: 'stack', 'aria-labelledby': id }, h('h2', { id, class: 'h3' }, `${title} · ${people.length}`),
             h('ul', { class: 'person-list', role: 'list' }, people.map((p) => personRow(p, actions(p)))))

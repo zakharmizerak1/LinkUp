@@ -1,7 +1,7 @@
 // Стани завантаження, порожні стани й помилки.
 import { h, icon } from '../core/dom.js';
 
-export function skeletonCards(n = 3) {
+function skeletonCards(n = 3) {
   return h('div', { class: 'card-grid', 'aria-hidden': 'true' },
     Array.from({ length: n }, () => h('div', { class: 'skeleton skeleton-card' })));
 }

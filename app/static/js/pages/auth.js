@@ -26,12 +26,13 @@ export function passwordField(options) {
 }
 
 /** Після входу чи реєстрації: запам'ятати користувача й токен. */
-export function signedIn(session) {
+function signedIn(session) {
   setCsrfToken(session.csrf_token);
   setState({ me: session.user });
 }
 
-const districtOptions = () => [{ value: '', label: 'Не вказувати' }, ...getState().districts.map((d) => ({ value: d.id, label: d.name }))];
+// FR-01: район обов'язковий. Порожній перший варіант змушує зробити вибір (перевірка required).
+const districtOptions = () => [{ value: '', label: 'Обери район' }, ...getState().districts.map((d) => ({ value: d.id, label: d.name }))];
 
 export function renderAuth(container, query, mode) {
   const signup = mode === 'register';
@@ -42,7 +43,7 @@ export function renderAuth(container, query, mode) {
       field({ label: 'Email', name: 'email', type: 'email', required: true, maxlength: 254, autocomplete: 'email', hint: 'Email бачиш лише ти.' }),
       passwordField({ minlength: 8, autocomplete: 'new-password', hint: 'Щонайменше 8 символів.' }),
       field({ label: 'Дата народження', name: 'birth_date', type: 'date', required: true, hint: 'Іншим показуємо лише вік. Від 16 років.' }),
-      field({ label: 'Район Львова', name: 'district_id', type: 'select', optional: true, options: districtOptions() }),
+      field({ label: 'Район Львова', name: 'district_id', type: 'select', required: true, options: districtOptions(), hint: 'Іншим показуємо район, а не адресу.' }),
     ]
     : [
       field({ label: 'Email', name: 'email', type: 'email', required: true, maxlength: 254, autocomplete: 'email' }),
@@ -68,7 +69,7 @@ export function renderAuth(container, query, mode) {
     const value = (name) => form.elements[name].value.trim();
     const body = signup
       ? { name: value('name'), email: value('email').toLowerCase(), password: form.elements.password.value,
-        birth_date: value('birth_date'), district_id: value('district_id') ? Number(value('district_id')) : null }
+        birth_date: value('birth_date'), district_id: Number(value('district_id')) }
       : { email: value('email').toLowerCase(), password: form.elements.password.value };
     try {
       const session = await withBusy(submit, () => api(signup ? '/auth/register' : '/auth/login', { method: 'POST', body }));

@@ -113,12 +113,6 @@ main:focus { outline: none; }
 .section-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-6); }
 .section + .section { border-top: var(--rule-w) solid var(--color-rule); }
 
-/* Перехід між сторінками (View Transitions) */
-::view-transition-old(root) { animation: vt-out var(--dur-press) ease both; }
-::view-transition-new(root) { animation: vt-in var(--dur-exit) var(--ease-out) both; }
-@keyframes vt-out { to { opacity: 0; } }
-@keyframes vt-in { from { opacity: 0; transform: translateY(6px); } }
-
 /* ---------- Підвал ---------- */
 .site-footer { margin-top: var(--space-12); padding-block: var(--space-6) calc(var(--bottom-nav-h) + var(--space-8)); border-top: var(--rule-w) solid var(--color-rule); font-size: var(--text-small); color: var(--color-text-muted); }
 .site-footer .container { display: grid; gap: var(--space-3); }
@@ -142,5 +136,4 @@ main + .site-footer { margin-top: 0; }
   }
   @starting-style { .dialog[open] { transform: none !important; } .toast { transform: none !important; } }
   .skeleton { animation: none; }
-  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }

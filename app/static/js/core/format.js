@@ -5,7 +5,7 @@
 //   * користувач вводить і бачить місцевий час Львова (Europe/Kyiv) з урахуванням літнього/зимового часу;
 //   * на сервер надсилаємо UTC з суфіксом `Z`. Жодних «+3 години» — зміщення визначає база часових зон браузера.
 
-export const TIME_ZONE = 'Europe/Kyiv';
+const TIME_ZONE = 'Europe/Kyiv';
 const LOCALE = 'uk-UA';
 
 /** Перетворює рядок дати з API на Date. Рядок без зони — UTC. */
@@ -25,7 +25,7 @@ const partsFormatter = new Intl.DateTimeFormat('en-CA', {
 });
 
 /** Частини дати й часу в Києві для заданого моменту. */
-export function kyivParts(date) {
+function kyivParts(date) {
   const out = {};
   for (const { type, value } of partsFormatter.formatToParts(date)) {
     if (type !== 'literal') out[type] = Number(value);
@@ -44,7 +44,7 @@ export function kyivOffsetMinutes(date) {
  * Місцевий час Києва ("2026-12-01T18:30" з <input type="datetime-local">) → момент часу (Date).
  * Неіснуючий час (весняний перехід) зсувається вперед; неоднозначний (осінній перехід) — раніший момент.
  */
-export function kyivLocalToDate(localValue) {
+function kyivLocalToDate(localValue) {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(localValue || '');
   if (!m) return null;
   const [, y, mo, d, h, mi, s = '0'] = m;

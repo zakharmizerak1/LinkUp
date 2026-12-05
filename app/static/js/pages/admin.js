@@ -5,7 +5,8 @@ import { getState, setState } from '../core/store.js';
 import { formatShortDate } from '../core/format.js';
 import { api, query } from '../api.js';
 import { loading, doneLoading, emptyState, errorState } from '../components/states.js';
-import { confirmDialog, openDialog } from '../components/dialog.js';
+import { openDialog } from '../components/dialog.js';
+import { actionButton } from '../components/action-button.js';
 import { toast, toastError } from '../components/toast.js';
 import { activityHref } from '../components/activity-card.js';
 import { requireUser } from './gate.js';
@@ -33,16 +34,6 @@ function section(id, title, path, render) {
   };
   load();
   return { node: h('section', { class: 'stack', 'aria-labelledby': id }, h('h2', { id, class: 'h3' }, title), body), load };
-}
-
-function actionButton(label, className, action, done, confirmText) {
-  const button = h('button', { type: 'button', class: className }, label);
-  button.addEventListener('click', async () => {
-    if (confirmText && !(await confirmDialog({ title: label, message: confirmText, confirmLabel: label, danger: true }))) return;
-    button.disabled = true;
-    try { await action(); done(); } catch (error) { toastError(error.message); button.disabled = false; }
-  });
-  return button;
 }
 
 const table = (headers, rows) => h('div', { class: 'table-wrap' }, h('table', {},

@@ -1,6 +1,6 @@
 // Простий маршрутизатор на History API.
-// Сервер віддає index.html для /, /explore, /how, /profile, /my-activities, /chats, /welcome, /admin, /people, /friends
-// і для прямих адрес планів /activities/{id}. Вхід — /welcome?auth=login.
+// Сервер віддає index.html для будь-якої адреси, що не починається з /api/ або /static/
+// (див. spa_page у app/main.py). Яку сторінку намалювати, вирішує цей модуль за таблицею маршрутів з app.js.
 
 import { announce } from './dom.js';
 
@@ -16,8 +16,8 @@ export function fallback(definition) { notFound = definition; }
 /** Маршрут з параметрами: routePattern(/^\/activities\/(?<id>[1-9]\d{0,9})$/, def) → ctx.params.id */
 export function routePattern(regex, definition) { patterns.push([regex, definition]); }
 
-/** Знаходить визначення маршруту й параметри для шляху. Чиста функція для тестів. */
-export function matchRoute(pathname) {
+/** Знаходить визначення маршруту й параметри для шляху. */
+function matchRoute(pathname) {
   if (routes.has(pathname)) return { definition: routes.get(pathname), params: {} };
   for (const [regex, definition] of patterns) {
     const match = regex.exec(pathname);
@@ -26,7 +26,7 @@ export function matchRoute(pathname) {
   return { definition: notFound, params: {} };
 }
 
-export function currentQuery() { return new URLSearchParams(location.search); }
+function currentQuery() { return new URLSearchParams(location.search); }
 
 /** Перехід без перезавантаження. replace=true — без нового запису історії. */
 export function navigate(to, { replace = false } = {}) {
@@ -34,15 +34,8 @@ export function navigate(to, { replace = false } = {}) {
   if (url.origin !== location.origin) { location.assign(url.href); return; }
   const target = url.pathname + url.search + url.hash;
   if (target === location.pathname + location.search + location.hash && !replace) { render(); return; }
-  const go = () => {
-    history[replace ? 'replaceState' : 'pushState']({}, '', target);
-    return render();
-  };
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    document.startViewTransition(go);
-  } else {
-    go();
-  }
+  history[replace ? 'replaceState' : 'pushState']({}, '', target);
+  render();
 }
 
 /** Оновлює лише рядок запиту (фільтри) без перерендеру сторінки. */

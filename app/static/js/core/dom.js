@@ -72,15 +72,6 @@ export function icon(name, className = 'icon') {
   return svg;
 }
 
-/** Клонує <template id="..."> з index.html. */
-export function template(id) {
-  const tpl = document.getElementById(id);
-  return tpl ? tpl.content.firstElementChild.cloneNode(true) : null;
-}
-
-export const $ = (selector, root = document) => root.querySelector(selector);
-export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-
 let idCounter = 0;
 export const uid = (prefix = 'id') => `${prefix}-${++idCounter}`;
 

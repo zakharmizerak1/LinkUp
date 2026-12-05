@@ -49,28 +49,52 @@ function openConversation(room, partnerId) {
   const send = h('button', { type: 'submit', class: 'btn btn-primary btn-icon', 'aria-label': 'Надіслати' }, icon('send'));
   const composer = h('form', { class: 'composer', novalidate: true }, textarea, send);
   const head = h('header', { class: 'chat-head' });
+  const notice = h('p', { class: 'muted small', role: 'status', hidden: true });
   let lastId;
+  let timer;
+
+  // Позначаємо прочитаними лише вхідні повідомлення, які вже намальовані на екрані:
+  // сервер отримує id останнього з них і не зачепить те, що прийде пізніше.
+  const markRead = async (list) => {
+    const upTo = list.filter((m) => m.sender_id === partnerId && !m.read).at(-1)?.id;
+    if (!upTo) return;
+    await api(`/messages/${partnerId}/read`, { method: 'POST', body: { up_to_id: upTo } });
+    window.dispatchEvent(new CustomEvent('linkup:unread-changed'));
+  };
+
+  const draw = (data) => {
+    mount(head,
+      h('a', { class: 'btn btn-ghost btn-sm chat-back', href: '/messages' }, icon('arrow-left', 'icon icon-sm'), 'Усі діалоги'),
+      avatar(data.user, 'sm'),
+      h('div', {}, h('h2', { class: 'h3' }, h('a', { href: `/people/${data.user.id}` }, data.user.name))));
+    composer.hidden = !data.can_write;
+    const newest = data.messages.at(-1)?.id ?? null;
+    if (newest === lastId) return; // нічого нового — не перемальовуємо
+    lastId = newest;
+    mount(messages, data.messages.length
+      ? data.messages.map((m) => messageItem(m, data.user))
+      : h('li', { class: 'chat-empty' }, h('p', {}, data.can_write ? 'Напиши перше повідомлення.' : 'Повідомлень немає.')));
+    if (!data.can_write) messages.append(h('li', { class: 'chat-empty' }, icon('lock', 'icon'), h('p', {}, 'Писати можна лише друзям.')));
+    messages.scrollTop = messages.scrollHeight;
+  };
 
   const refresh = async () => {
     if (document.hidden) return;
     try {
       const data = await api(`/messages/${partnerId}`);
-      mount(head,
-        h('a', { class: 'btn btn-ghost btn-sm chat-back', href: '/messages' }, icon('arrow-left', 'icon icon-sm'), 'Усі діалоги'),
-        avatar(data.user, 'sm'),
-        h('div', {}, h('h2', { class: 'h3' }, h('a', { href: `/people/${data.user.id}` }, data.user.name))));
-      composer.hidden = !data.can_write;
-      const newest = data.messages.at(-1)?.id ?? null;
-      if (newest === lastId) return; // нічого нового — не перемальовуємо
-      lastId = newest;
-      mount(messages, data.messages.length
-        ? data.messages.map((m) => messageItem(m, data.user))
-        : h('li', { class: 'chat-empty' }, h('p', {}, data.can_write ? 'Напиши перше повідомлення.' : 'Повідомлень немає.')));
-      if (!data.can_write) messages.append(h('li', { class: 'chat-empty' }, icon('lock', 'icon'), h('p', {}, 'Писати можна лише друзям.')));
-      messages.scrollTop = messages.scrollHeight;
-      window.dispatchEvent(new CustomEvent('linkup:unread-changed'));
+      notice.hidden = true;
+      draw(data);
+      await markRead(data.messages);
     } catch (error) {
-      mount(room, errorState(error, null, { headingLevel: 'h2' }));
+      if (lastId === undefined && error.status === 404) {
+        // Такої людини немає — розмову не відкриваємо й опитування зупиняємо.
+        clearInterval(timer);
+        mount(room, errorState(error, null, { headingLevel: 'h2' }));
+        return;
+      }
+      // Тимчасова помилка (мережа, сервер) не руйнує розмову: наступне опитування спробує ще раз.
+      notice.textContent = `${error.message} Спробуємо ще раз за кілька секунд.`;
+      notice.hidden = false;
     }
   };
 
@@ -92,9 +116,9 @@ function openConversation(room, partnerId) {
   });
   textarea.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); composer.requestSubmit(); } });
 
-  mount(room, head, messages, composer);
+  mount(room, head, messages, notice, composer);
   refresh();
-  const timer = setInterval(refresh, POLL_MS);
+  timer = setInterval(refresh, POLL_MS);
   return () => clearInterval(timer);
 }
 

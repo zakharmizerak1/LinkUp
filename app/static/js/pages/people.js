@@ -12,7 +12,7 @@ import { loadMore } from '../components/load-more.js';
 import { avatar } from '../components/avatar.js';
 import { districtInfo } from '../components/district-line.js';
 import { activityHref } from '../components/activity-card.js';
-import { toastError } from '../components/toast.js';
+import { actionButton } from '../components/action-button.js';
 import { requireUser } from './gate.js';
 
 /** Відсоток збігу інтересів (Жаккар, рахує представлення v_user_match у БД). */
@@ -92,14 +92,7 @@ function renderList(container, ctx) {
 
 /** Кнопки дружби залежно від стану: none | outgoing | incoming | friends | self. */
 function friendActions(person, reload) {
-  const button = (label, className, method, path, body) => {
-    const el = h('button', { type: 'button', class: className }, label);
-    el.addEventListener('click', async () => {
-      el.disabled = true;
-      try { await api(path, { method, body }); reload(); } catch (error) { toastError(error.message); el.disabled = false; }
-    });
-    return el;
-  };
+  const button = (label, className, method, path, body) => actionButton(label, className, () => api(path, { method, body }), reload);
   const remove = (label, className) => button(label, className, 'DELETE', `/friends/${person.id}`);
   switch (person.friendship) {
     case 'none': return [button('Додати в друзі', 'btn btn-primary', 'POST', '/friends', { user_id: person.id })];

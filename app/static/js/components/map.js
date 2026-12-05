@@ -8,7 +8,7 @@ import { activityHref } from './activity-card.js';
 const LEAFLET = '/static/vendor/leaflet-1.9.4';
 const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
-export const LVIV_CENTER = { lat: 49.8397, lon: 24.0297 };
+const LVIV_CENTER = { lat: 49.8397, lon: 24.0297 };
 
 let leafletPromise = null;
 

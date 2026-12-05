@@ -20,10 +20,7 @@ export function applyTheme(theme) {
 
 export function setTheme(theme) {
   try { localStorage.setItem(KEY, theme); } catch { /* приватний режим */ }
-  const change = () => applyTheme(theme);
-  // Плавна зміна без «спалаху»; без анімації при зменшеному русі.
-  if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(change);
-  else change();
+  applyTheme(theme);
 }
 
 export function nextTheme(theme = getTheme()) { return ORDER[(ORDER.indexOf(theme) + 1) % ORDER.length]; }

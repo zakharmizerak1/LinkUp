@@ -28,7 +28,7 @@ h1, h2, h3, h4, p, ul, ol, figure, blockquote, dl, dd { margin: 0; }
 ul[role="list"], ol[role="list"] { list-style: none; padding: 0; }
 
 /* Unbounded — лише для заголовків, часу й чисел; текст — Commissioner */
-h1, h2, .serif, .display-font {
+h1, h2 {
   font-family: var(--font-display);
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -85,13 +85,6 @@ a:hover { text-decoration-thickness: 3px; text-decoration-color: var(--color-sig
 
 .muted { color: var(--color-text-muted); }
 .tabular { font-variant-numeric: tabular-nums; }
-.eyebrow {
-  font-size: var(--text-caption);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-}
 .stack > * + * { margin-top: var(--stack-gap, var(--space-4)); }
 
 fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }

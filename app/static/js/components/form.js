@@ -60,7 +60,7 @@ function setFieldError(input, message) {
   }
 }
 
-export function clearErrors(form) {
+function clearErrors(form) {
   form.querySelectorAll('[aria-invalid]').forEach((input) => setFieldError(input, ''));
   const summary = form.querySelector('[data-form-error]');
   if (summary) { summary.hidden = true; summary.replaceChildren(); }
