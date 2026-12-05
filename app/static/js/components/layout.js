@@ -103,7 +103,7 @@ export function renderFooter() {
       h('span', {}, h('b', { class: 'footer-mark' }, 'LINKUP'),
         ' · компанія для спільних планів у Львові. Навчальний проєкт з дисципліни «Бази даних».')),
     h('p', { class: 'credits' },
-      'Фото: Adam Jones (CC BY-SA 2.0), Maksym Kozlenko, Galvm, Aeou (CC BY-SA 4.0), Wikimedia Commons; зменшено й перекодовано. ',
+      'Фото: Galvm (CC BY-SA 4.0), Wikimedia Commons; зменшено й перекодовано. ',
       h('a', { href: '/static/img/photos/CREDITS.txt', dataset: { native: '' } }, 'Джерела й ліцензії'),
       '. Шрифти Unbounded і Commissioner: SIL OFL 1.1. Іконки Lucide: ISC. Карта: © OpenStreetMap.')));
 }

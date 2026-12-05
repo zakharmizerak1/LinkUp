@@ -146,6 +146,7 @@ function peopleSection(activity, me) {
 export function renderActivity(container, id) {
   const root = h('section', { class: 'page container activity-page' });
   container.append(root);
+  let reloaded = false;
   const load = async () => {
     loading(root, 'Завантажуємо план', 1);
     let activity;
@@ -171,9 +172,13 @@ export function renderActivity(container, id) {
             h('h2', { id: 'about-title', class: 'h3' }, 'Про план'), h('p', { class: 'activity-desc' }, activity.description)) : null,
           peopleSection(activity, me),
           isHost ? requestsPanel(activity, load) : null),
-        h('aside', { class: 'activity-aside panel stack', 'aria-label': 'Дії' },
+        h('aside', { class: 'activity-aside panel stack', 'aria-label': 'Дії', tabindex: '-1' },
           isHost ? hostPanel(activity, load) : joinPanel(activity, load),
           !insider && me ? h('p', { class: 'muted small' }, icon('lock', 'icon icon-sm inline-icon'), 'Точне місце зустрічі відкриється після підтвердження заявки.') : null)));
+    // Після дії сторінку перемальовано разом із кнопкою, на якій був фокус. Повертаємо його в панель дій,
+    // щоб користувач клавіатури не опинявся на початку сторінки.
+    if (reloaded && document.activeElement === document.body) root.querySelector('.activity-aside').focus({ preventScroll: true });
+    reloaded = true;
   };
   load();
 }

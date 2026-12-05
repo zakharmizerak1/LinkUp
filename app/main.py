@@ -38,6 +38,10 @@ async def security_middleware(request: Request, call_next):
     response.headers["Referrer-Policy"] = "same-origin"
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
+    elif request.url.path.startswith("/static/"):
+        # Модулі JS не мають версії в назві: браузер щоразу перевіряє файл (ETag, відповідь 304),
+        # тож після оновлення сайту не залишиться старого коду.
+        response.headers.setdefault("Cache-Control", "no-cache")
     return response
 
 
