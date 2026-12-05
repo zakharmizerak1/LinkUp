@@ -1,55 +1,118 @@
+"""Спільні налаштування тестів.
+
+Тести працюють з окремою базою linkup_test у тому самому контейнері PostgreSQL.
+Перед запуском тестів базу створюють заново з db/schema.sql, db/views.sql і db/seed.sql,
+тож навчальна база linkup_study не змінюється.
+
+Потрібна змінна середовища з адресою сервера PostgreSQL і паролем власника, напр.:
+    LINKUP_TEST_SERVER=postgresql://linkup_owner:ПАРОЛЬ@127.0.0.1:5433
+"""
+
+import itertools
 import os
-import secrets
-from uuid import uuid4
+from pathlib import Path
 
+import psycopg
 import pytest
-from alembic.config import Config
-from sqlalchemy import create_engine, make_url
-from sqlalchemy.schema import CreateSchema, DropSchema
 
-os.environ.setdefault("LINKUP_SECRET", secrets.token_urlsafe(48))
-# The TestClient talks plain HTTP to http://testserver, so the suite runs in explicit development mode.
-os.environ.setdefault("LINKUP_ENV", "development")
-# Листи лишаються в пам'яті процесу (app.mailer.OUTBOX): тести читають з них посилання підтвердження.
-os.environ.setdefault("LINKUP_MAIL_BACKEND", "memory")
+SERVER = os.environ.get("LINKUP_TEST_SERVER")
+if not SERVER:
+    pytest.exit("Задай LINKUP_TEST_SERVER (див. tests/conftest.py)", returncode=2)
+
+ROOT = Path(__file__).parent.parent
+TEST_DB_URL = f"{SERVER}/linkup_test"
 
 
-@pytest.fixture(autouse=True)
-def _empty_outbox():
-    from app import mailer
-    mailer.OUTBOX.clear()
-    yield
-    mailer.OUTBOX.clear()
+def create_test_database() -> None:
+    with psycopg.connect(f"{SERVER}/postgres", autocommit=True) as conn:
+        conn.execute("DROP DATABASE IF EXISTS linkup_test WITH (FORCE)")
+        conn.execute("CREATE DATABASE linkup_test")
+    with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
+        for name in ("schema.sql", "views.sql", "seed.sql"):
+            conn.execute((ROOT / "db" / name).read_text(encoding="utf-8"))
+
+
+create_test_database()
+# Застосунок підключається до тестової бази. Змінні задаємо до імпорту app.
+os.environ["DATABASE_URL"] = TEST_DB_URL.replace("postgresql://", "postgresql+psycopg://")
+os.environ["LINKUP_MEDIA_DIR"] = str(ROOT / ".pytest_cache" / "media")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+
+counter = itertools.count(1)
+DEMO_PASSWORD = "demo-pass-2026"
+
+
+def new_client() -> TestClient:
+    # Origin потрібен для захисту від CSRF: запити, що змінюють дані, приймаються лише з нашого сайту.
+    return TestClient(app, headers={"Origin": "http://testserver"})
+
+
+def register(**fields) -> TestClient:
+    """Реєструє нового користувача і повертає клієнт, що вже увійшов (з cookie та CSRF-токеном)."""
+    number = next(counter)
+    data = {
+        "email": f"user{number}@test.linkup",
+        "password": "correct-horse-1",
+        "name": f"Тестер {number}",
+        "birth_date": "2000-05-05",
+        "district_id": 1,
+    }
+    data.update(fields)
+    client = new_client()
+    response = client.post("/api/auth/register", json=data)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    client.headers["X-CSRF-Token"] = body["csrf_token"]
+    client.user = body["user"]
+    client.email = data["email"]
+    return client
+
+
+def login(email: str, password: str = DEMO_PASSWORD) -> TestClient:
+    client = new_client()
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    client.headers["X-CSRF-Token"] = response.json()["csrf_token"]
+    client.user = response.json()["user"]
+    return client
+
+
+def sql(query: str, *params):
+    """Виконує SQL напряму в тестовій базі (для перевірки вмісту таблиць)."""
+    with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
+        cursor = conn.execute(query, params)
+        return cursor.fetchall() if cursor.description else None
+
+
+def make_admin(client: TestClient) -> TestClient:
+    sql("UPDATE users SET role = 'admin' WHERE id = %s", client.user["id"])
+    return client
+
+
+def future_activity(**fields) -> dict:
+    data = {
+        "title": "Тестова прогулянка",
+        "description": "Опис",
+        "category_id": 4,
+        "district_id": 1,
+        "location": "Площа Ринок, 1",
+        "latitude": 49.8418,
+        "longitude": 24.0317,
+        "starts_at": "2030-06-01T18:00:00+03:00",
+        "max_participants": 3,
+    }
+    data.update(fields)
+    return data
 
 
 @pytest.fixture
-def postgres_engine():
-    value = os.getenv("LINKUP_TEST_POSTGRES_URL")
-    if not value:
-        pytest.skip("Set LINKUP_TEST_POSTGRES_URL to exercise PostgreSQL.")
-    url = make_url(value)
-    if url.drivername != "postgresql+psycopg":
-        pytest.fail("LINKUP_TEST_POSTGRES_URL must use postgresql+psycopg.")
-
-    schema = f"linkup_test_{uuid4().hex}"
-    admin = create_engine(url)
-    try:
-        with admin.begin() as connection:
-            connection.execute(CreateSchema(schema))
-        engine = create_engine(url, connect_args={"options": f"-csearch_path={schema}"})
-        try:
-            yield engine
-        finally:
-            engine.dispose()
-            with admin.begin() as connection:
-                connection.execute(DropSchema(schema, cascade=True))
-    finally:
-        admin.dispose()
+def host():
+    return register()
 
 
 @pytest.fixture
-def alembic_config(postgres_engine):
-    config = Config("alembic.ini")
-    with postgres_engine.connect() as connection:
-        config.attributes["connection"] = connection
-        yield config
+def guest():
+    return new_client()

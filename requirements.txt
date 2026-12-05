@@ -1,9 +1,7 @@
-fastapi>=0.115,<1.0
-uvicorn[standard]>=0.30,<1.0
-SQLAlchemy>=2.0,<3.0
-pytest>=8.0,<9.0
-httpx>=0.27,<1.0
-alembic>=1.16,<2
-psycopg[binary]>=3.2,<4
-argon2-cffi>=25.1,<26
-pillow>=12,<14
+# Залежності вебзастосунку. Версії зафіксовано, щоб збірка була однаковою на будь-якому комп'ютері.
+fastapi==0.165.0
+uvicorn==0.55.0
+SQLAlchemy==2.1.9
+psycopg[binary]==3.3.9
+argon2-cffi==25.1.0
+pillow==13.0.0

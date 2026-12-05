@@ -1,2 +1,4 @@
-/docker/postgres-init.sh text eol=lf
+# Скрипти й SQL виконуються в Linux-контейнері, тому завжди з LF-переносами рядків.
+*.sh text eol=lf
+*.sql text eol=lf
 app/static/vendor/** -text
