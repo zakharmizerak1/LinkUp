@@ -119,20 +119,39 @@ def admin_user(user: User = Depends(current_user)) -> User:
 # ---------------------------------------------------------------- Перевірка джерела запиту
 
 def same_origin(request: Request) -> bool:
-    """Запит, що змінює дані, має прийти з нашого ж сайту (заголовок Origin або Referer)."""
+    """Запит, що змінює дані, має прийти з нашого ж сайту (заголовок Origin або Referer).
+
+    За reverse proxy хостингу застосунок бачить http://, хоча браузер відкрив https://,
+    тому на хостингу адресу сайту задано явно (LINKUP_PUBLIC_ORIGIN).
+    """
     source = request.headers.get("origin") or request.headers.get("referer") or ""
-    own = f"{request.url.scheme}://{request.url.netloc}"
+    own = config.PUBLIC_ORIGIN or f"{request.url.scheme}://{request.url.netloc}"
     return source == own or source.startswith(own + "/")
+
+
+def client_ip(request: Request) -> str:
+    """IP-адреса клієнта для обмежень частоти.
+
+    За проксі хостингу застосунок бачить адресу самого проксі. Railway передає адресу клієнта
+    в X-Real-IP; інші проксі дописують її останньою в X-Forwarded-For (ліві значення міг надіслати
+    сам клієнт, тому їм не довіряємо). Без проксі (LINKUP_TRUST_PROXY=0) заголовки ігноруються.
+    """
+    if config.TRUST_PROXY:
+        real_ip = request.headers.get("x-real-ip", "").strip()
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if real_ip or forwarded:
+            return real_ip or forwarded.split(",")[-1].strip()
+    return request.client.host if request.client else "unknown"
 
 
 # ---------------------------------------------------------------- Обмеження спроб входу
 
-def login_key(email: str, request: Request) -> str:
-    ip = request.client.host if request.client else "unknown"
-    return sha256(f"{email}|{ip}")
+def login_keys(email: str, request: Request) -> tuple[str, str]:
+    """Два лічильники невдач: для пари email + IP (5 спроб) і для email з будь-яких IP (20 спроб)."""
+    return sha256(f"{email}|{client_ip(request)}"), sha256(f"{email}|*")
 
 
-def lock_login_key(db: Session, key: str) -> None:
+def lock_login_keys(db: Session, keys: tuple[str, str]) -> None:
     """Транзакційне advisory-блокування для пари email + IP.
 
     Без нього десять одночасних запитів могли б усі порахувати «4 невдачі» до того, як хтось
@@ -140,22 +159,27 @@ def lock_login_key(db: Session, key: str) -> None:
     ключем виконуються по черзі: перевірка ліміту і запис невдачі стають однією атомарною дією.
     Блокування знімається автоматично під час COMMIT або ROLLBACK.
     """
-    db.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
+    for key in sorted(keys):  # завжди в однаковому порядку, щоб два запити не чекали один одного вічно
+        db.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
 
 
-def too_many_failures(db: Session, key: str) -> bool:
+def too_many_failures(db: Session, keys: tuple[str, str]) -> bool:
     since = now() - config.LOGIN_WINDOW
-    failures = db.scalar(select(func.count()).select_from(LoginAttempt).where(
-        LoginAttempt.key_hash == key, LoginAttempt.attempted_at > since,
-    ))
-    return failures >= config.LOGIN_MAX_FAILURES
+
+    def failures(key: str) -> int:
+        return db.scalar(select(func.count()).select_from(LoginAttempt).where(
+            LoginAttempt.key_hash == key, LoginAttempt.attempted_at > since,
+        ))
+
+    pair_key, email_key = keys
+    return failures(pair_key) >= config.LOGIN_MAX_FAILURES or failures(email_key) >= config.LOGIN_MAX_FAILURES_PER_EMAIL
 
 
-def record_failure(db: Session, key: str) -> None:
-    db.add(LoginAttempt(key_hash=key))
+def record_failure(db: Session, keys: tuple[str, str]) -> None:
+    db.add_all([LoginAttempt(key_hash=key) for key in keys])
     # Старі записи більше не потрібні.
     db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at < now() - config.LOGIN_WINDOW))
 
 
-def clear_failures(db: Session, key: str) -> None:
-    db.execute(delete(LoginAttempt).where(LoginAttempt.key_hash == key))
+def clear_failures(db: Session, keys: tuple[str, str]) -> None:
+    db.execute(delete(LoginAttempt).where(LoginAttempt.key_hash.in_(keys)))

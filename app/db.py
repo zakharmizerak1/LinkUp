@@ -10,7 +10,8 @@ from .config import DATABASE_URL
 if not DATABASE_URL.startswith("postgresql"):
     raise RuntimeError("Задай DATABASE_URL для PostgreSQL, напр. postgresql+psycopg://user:password@host/db")
 
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+# connect_timeout: якщо база недоступна, запит отримує помилку за 5 с, а не висить хвилинами.
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"connect_timeout": 5})
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 

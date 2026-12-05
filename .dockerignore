@@ -1,8 +1,13 @@
 **
 !Dockerfile
+!docker-entrypoint.sh
 !requirements.txt
 !app/
 !app/**
 !manage.py
+!db/schema.sql
+!db/views.sql
+!db/seed.sql
+!db/grants.sql
 **/__pycache__/
 **/*.pyc

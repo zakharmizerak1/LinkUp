@@ -44,10 +44,18 @@ create_test_database()
 APP_DB_URL = TEST_DB_URL.replace("postgresql://", "postgresql+psycopg://") + "?options=-c%20role%3Dlinkup_app"
 os.environ["DATABASE_URL"] = APP_DB_URL
 os.environ["LINKUP_MEDIA_DIR"] = str(ROOT / ".pytest_cache" / "media")
+# Тести роблять сотні запитів з одного «IP»; власні ліміти частоти перевіряє test_deploy.py.
+os.environ["LINKUP_WRITE_LIMIT"] = "100000"
+os.environ["LINKUP_REGISTER_LIMIT"] = "100000"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import app  # noqa: E402
+from app.main import app, recent_requests  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    recent_requests.clear()
 
 counter = itertools.count(1)
 DEMO_PASSWORD = "demo-pass-2026"

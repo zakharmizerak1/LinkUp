@@ -54,6 +54,16 @@ export function renderAuth(container, query, mode) {
   const form = h('form', { class: 'stack', novalidate: true }, fields.map((f) => f.el), errorBox, submit);
   const switchHref = `${signup ? '/login' : '/register'}${next !== '/' ? `?next=${encodeURIComponent(next)}` : ''}`;
 
+  // Демонстраційна версія на хостингу може вимагати код запрошення — тоді показуємо ще одне поле.
+  let invite = null;
+  if (signup) {
+    api('/auth/registration').then(({ invite_required: required }) => {
+      if (!required) return;
+      invite = field({ label: 'Код запрошення', name: 'invite_code', required: true, maxlength: 100, autocomplete: 'off', hint: 'Демоверсія: код дає автор проєкту.' });
+      errorBox.before(invite.el);
+    }).catch(() => {});
+  }
+
   container.append(h('section', { class: 'welcome-shell auth-shell' },
     h('div', { class: 'welcome-top' }, brandLogo()),
     h('div', { class: 'welcome-card auth-card', 'aria-labelledby': 'auth-title' },
@@ -69,7 +79,7 @@ export function renderAuth(container, query, mode) {
     const value = (name) => form.elements[name].value.trim();
     const body = signup
       ? { name: value('name'), email: value('email').toLowerCase(), password: form.elements.password.value,
-        birth_date: value('birth_date'), district_id: Number(value('district_id')) }
+        birth_date: value('birth_date'), district_id: Number(value('district_id')), invite_code: invite ? value('invite_code') : '' }
       : { email: value('email').toLowerCase(), password: form.elements.password.value };
     try {
       const session = await withBusy(submit, () => api(signup ? '/auth/register' : '/auth/login', { method: 'POST', body }));

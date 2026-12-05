@@ -43,6 +43,8 @@ class RegisterIn(ProfileFields):
     # FR-01: під час реєстрації район обов'язковий. У БД стовпець nullable, бо район можна
     # видалити (ON DELETE SET NULL), а в профілі його можна не вказувати.
     district_id: int
+    # Потрібен, лише якщо на сервері задано LINKUP_INVITE_CODE (демонстраційна версія).
+    invite_code: str = Field(default="", max_length=100)
 
 
 class LoginIn(Form):
