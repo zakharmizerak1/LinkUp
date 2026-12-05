@@ -136,7 +136,7 @@ main + .site-footer { margin-top: 0; }
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
   }
-  .dialog, .toast, .menu-list, .activity-card, .step-panel, .message, .btn, .chip span, .chip-check {
+  .dialog, .toast, .menu-list, .activity-card, .message, .btn, .chip span, .chip-check {
     transition-property: opacity, background-color, border-color, color !important;
     transform: none !important;
   }

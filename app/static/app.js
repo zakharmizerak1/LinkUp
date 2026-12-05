@@ -1,67 +1,50 @@
-// Точка входу LinkUp (ES-модуль). Тут лише старт: сесія, довідники, маршрути.
-// Логіка сторінок — у js/pages/*, спільні компоненти — у js/components/*, ядро — у js/core/*, API — у js/api/*.
-// Архітектура: docs/design/FRONTEND_ARCHITECTURE.md
-
+// Точка входу LinkUp (ES-модуль): маршрути, сесія, довідники, лічильники непрочитаного.
+// Сторінки — у js/pages/*, спільні компоненти — у js/components/*, ядро — у js/core/*, запити — у js/api.js.
 import { route, routePattern, fallback, render, startRouter, navigate } from './js/core/router.js';
 import { setState, getState, subscribe } from './js/core/store.js';
-import { clearSession, markSignedIn, migrateLegacyStorage } from './js/core/session.js';
 import { applyTheme, getTheme } from './js/core/theme.js';
-import { h, icon } from './js/core/dom.js';
-import { auth, lookups, notifications } from './js/api/endpoints.js';
+import { h } from './js/core/dom.js';
+import { api, setCsrfToken } from './js/api.js';
 import { renderHeader, renderBottomNav, renderFooter } from './js/components/layout.js';
 import { toast } from './js/components/toast.js';
 import { homePage } from './js/pages/home.js';
 import { explorePage } from './js/pages/explore.js';
 import { renderActivity } from './js/pages/activity.js';
-import { howPage } from './js/pages/how.js';
-import { profilePage } from './js/pages/profile.js';
 import { myActivitiesPage } from './js/pages/my-activities.js';
-import { renderChatPage } from './js/pages/chats.js';
-import { adminPage } from './js/pages/admin.js';
 import { peoplePage } from './js/pages/people.js';
+import { profilePage } from './js/pages/profile.js';
 import { friendsPage } from './js/pages/friends.js';
+import { messagesPage } from './js/pages/messages.js';
 import { notificationsPage } from './js/pages/notifications.js';
-import { renderOnboarding } from './js/pages/onboarding.js';
+import { adminPage } from './js/pages/admin.js';
 import { renderAuth } from './js/pages/auth.js';
-import { renderForgotPassword, renderResetPassword, renderVerifyEmail } from './js/pages/account.js';
+
+/** Вхід і реєстрація — у «фокусній» розкладці без навігації застосунку. */
+const authPage = (title, mode) => ({
+  title,
+  render(container, ctx) {
+    if (getState().me) { navigate('/', { replace: true }); return undefined; }
+    document.body.dataset.layout = 'focus';
+    renderAuth(container, ctx.query, mode);
+    return () => { delete document.body.dataset.layout; };
+  },
+});
 
 route('/', homePage);
 route('/explore', explorePage);
-route('/how', howPage);
-route('/profile', profilePage);
 route('/my-activities', myActivitiesPage);
-route('/chats', { title: 'Повідомлення', render: renderChatPage });
-route('/admin', adminPage);
 route('/people', peoplePage);
+route('/profile', profilePage);
 route('/friends', friendsPage);
+route('/messages', messagesPage);
 route('/notifications', notificationsPage);
-// Пряма адреса плану; ID обмежено як на сервері (додатне ціле).
+route('/admin', adminPage);
+route('/login', authPage('Вхід', 'login'));
+route('/register', authPage('Реєстрація', 'register'));
+// Адреси з ID; ID обмежено як на сервері (додатне ціле).
 routePattern(/^\/activities\/(?<id>[1-9]\d{0,9})$/, { title: 'План', render: (container, ctx) => renderActivity(container, Number(ctx.params.id)) });
-route('/welcome', {
-  title: (ctx) => ({ login: 'Вхід', signup: 'Реєстрація' }[ctx.query.get('auth')] || 'Анкета'),
-  render(container, ctx) {
-    document.body.dataset.layout = 'focus';
-    if (ctx.query.has('auth')) {
-      if (getState().me) { navigate('/', { replace: true }); return undefined; }
-      renderAuth(container, ctx.query);
-    } else {
-      renderOnboarding(container);
-    }
-    return () => { delete document.body.dataset.layout; };
-  },
-});
-// Листи підтвердження й відновлення (FR-004, FR-006): окрема «фокусна» розкладка без навігації застосунку.
-const focusPage = (title, render) => ({
-  title,
-  render(container, ctx) {
-    document.body.dataset.layout = 'focus';
-    render(container, ctx);
-    return () => { delete document.body.dataset.layout; };
-  },
-});
-route('/forgot-password', focusPage('Відновлення пароля', renderForgotPassword));
-route('/reset-password', focusPage('Новий пароль', renderResetPassword));
-route('/verify-email', focusPage('Підтвердження email', renderVerifyEmail));
+routePattern(/^\/people\/(?<id>[1-9]\d{0,9})$/, peoplePage);
+routePattern(/^\/messages\/(?<id>[1-9]\d{0,9})$/, messagesPage);
 fallback({
   title: 'Сторінку не знайдено',
   render(container) {
@@ -73,23 +56,20 @@ fallback({
   },
 });
 
-/** Лічильники непрочитаних сповіщень і повідомлень (GET /api/me/unread): після переходу й раз на хвилину. */
-let unreadBusy = false;
-export async function refreshUnread() {
-  if (!getState().me || document.hidden || unreadBusy) return;
-  unreadBusy = true;
+/** Лічильники непрочитаних сповіщень і повідомлень: після переходу, після подій і раз на хвилину. */
+async function refreshUnread() {
+  if (!getState().me || document.hidden) return;
   try {
-    const u = await notifications.unread();
+    const unread = await api('/notifications/unread');
     const prev = getState().unread;
-    if (!prev || prev.notifications !== u.notifications || prev.messages !== u.messages) setState({ unread: { notifications: u.notifications, messages: u.messages } });
-  } catch { /* лічильник не критичний */ } finally { unreadBusy = false; }
+    if (prev.notifications !== unread.notifications || prev.messages !== unread.messages) setState({ unread });
+  } catch { /* лічильник не критичний */ }
 }
-window.addEventListener('linkup:unread-changed', refreshUnread);
 
 async function logout() {
-  try { await auth.logout(); } catch { /* навіть якщо сервер недоступний, локальний стан очищаємо */ }
-  clearSession();
-  setState({ me: null });
+  try { await api('/auth/logout', { method: 'POST' }); } catch { /* локальний стан очищаємо все одно */ }
+  setCsrfToken(null);
+  setState({ me: null, unread: { notifications: 0, messages: 0 } });
   navigate('/');
   toast('Ти вийшов(-ла) з акаунта');
 }
@@ -98,35 +78,35 @@ function chrome() { renderHeader(); renderBottomNav(); }
 
 async function start() {
   applyTheme(getTheme());
-  migrateLegacyStorage();
-  chrome(); // шапка й навігація одразу, щоб не зсувати макет після завантаження даних
+  chrome(); // шапка одразу, щоб макет не зсувався після завантаження даних
   renderFooter();
   startRouter();
   document.addEventListener('click', (e) => { if (e.target.closest('[data-action="logout"]')) logout(); });
   window.addEventListener('linkup:route', chrome);
   window.addEventListener('linkup:route', refreshUnread);
-  setInterval(refreshUnread, 60000);
+  window.addEventListener('linkup:unread-changed', refreshUnread);
   document.addEventListener('visibilitychange', refreshUnread);
-  window.addEventListener('linkup:session-expired', () => {
-    setState({ me: null, unread: null });
+  setInterval(refreshUnread, 60000);
+  // Сервер відповів 401: сесія завершилась (вихід на іншому пристрої, блокування, зміна пароля).
+  window.addEventListener('linkup:signed-out', () => {
+    if (!getState().me) return;
+    setCsrfToken(null);
+    setState({ me: null, unread: { notifications: 0, messages: 0 } });
     toast('Сесія завершилась. Увійди знову.', { type: 'error' });
-    // Перемальовуємо поточну сторінку: захищені розділи покажуть запрошення увійти замість застарілих даних.
     render();
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(getTheme()));
   subscribe(chrome);
 
   try {
-    const [categories, interests, districts] = await Promise.all([lookups.categories(), lookups.interests(), lookups.districts()]);
+    const [categories, interests, districts] = await Promise.all([api('/categories'), api('/interests'), api('/districts')]);
     setState({ categories, interests, districts });
   } catch { /* сторінки покажуть власну помилку з повтором */ }
   try {
-    // Один запит без 401 для гостя: чи жива cookie-сесія, плюс свіжий CSRF-токен.
-    const session = await auth.session();
-    markSignedIn(session.authenticated);
+    const session = await api('/auth/session');
+    setCsrfToken(session.csrf_token);
     setState({ me: session.user });
-  } catch { markSignedIn(false); }
-  setState({ ready: true });
+  } catch { /* гість */ }
   await render();
 }
 

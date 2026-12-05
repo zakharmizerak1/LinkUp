@@ -109,3 +109,15 @@ def test_blocked_user_cannot_log_in():
     assert client.get("/api/me").status_code == 401
     response = new_client().post("/api/auth/login", json={"email": client.email, "password": "correct-horse-1"})
     assert response.status_code == 403
+
+
+def test_security_headers_and_spa_routes():
+    client = new_client()
+    page = client.get("/activities/1")  # адреса застосунку віддає index.html
+    assert page.status_code == 200
+    assert "text/html" in page.headers["content-type"]
+    csp = page.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "style-src 'self'" in csp and "unsafe-inline" not in csp
+    assert "frame-ancestors 'none'" in csp
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert client.get("/api/unknown").status_code == 404  # невідомий API не підміняється сторінкою

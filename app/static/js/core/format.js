@@ -1,8 +1,7 @@
 // Форматування дат, чисел і статусів. Чисті функції без DOM — тестуються через `node --test`.
 //
 // Модель часу (SEC-017, REQ-04):
-//   * сервер зберігає момент часу в UTC і віддає ISO 8601; старий API — без суфікса зони,
-//     тому рядок без зміщення трактуємо як UTC;
+//   * сервер зберігає момент часу (timestamptz) і віддає ISO 8601 зі зміщенням; рядок без зміщення трактуємо як UTC;
 //   * користувач вводить і бачить місцевий час Львова (Europe/Kyiv) з урахуванням літнього/зимового часу;
 //   * на сервер надсилаємо UTC з суфіксом `Z`. Жодних «+3 години» — зміщення визначає база часових зон браузера.
 
@@ -78,31 +77,16 @@ export function toKyivInputValue(value) {
   return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
 }
 
-/** Межі календарного дня Києва ("2026-12-01") у UTC для фільтрів from_date / to_date. */
-export function kyivDayBoundsUtc(day) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return null;
-  const iso = (d) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-  return { from: iso(kyivLocalToDate(`${day}T00:00`)), to: iso(kyivLocalToDate(`${day}T23:59:59`)) };
-}
-
 const fmt = (options) => new Intl.DateTimeFormat(LOCALE, { timeZone: TIME_ZONE, ...options });
 const timeFmt = fmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const dateFmt = fmt({ weekday: 'short', day: 'numeric', month: 'long' });
 const longFmt = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
-const dowFmt = fmt({ weekday: 'short' });
-const monFmt = fmt({ month: 'short' });
-const dayFmt = fmt({ day: 'numeric' });
 const shortDateFmt = fmt({ day: 'numeric', month: 'short', year: 'numeric' });
 
 export const formatTime = (value) => { const d = parseApiDate(value); return d ? timeFmt.format(d) : ''; };
 export const formatDate = (value) => { const d = parseApiDate(value); return d ? dateFmt.format(d) : ''; };
 export const formatLongDate = (value) => { const d = parseApiDate(value); return d ? longFmt.format(d) : ''; };
 export const formatShortDate = (value) => { const d = parseApiDate(value); return d ? shortDateFmt.format(d) : ''; };
-export function dateStamp(value) {
-  const d = parseApiDate(value);
-  if (!d) return { dow: '', day: '', mon: '' };
-  return { dow: dowFmt.format(d).replace('.', ''), day: dayFmt.format(d), mon: monFmt.format(d).replace('.', '') };
-}
 
 /** Українська множина: plural(5, ['місце', 'місця', 'місць']) → 'місць'. */
 export function plural(n, [one, few, many]) {
@@ -124,16 +108,12 @@ const REQUEST_STATUS = {
   pending: { label: 'Очікує рішення', tone: 'warning' },
   accepted: { label: 'Прийнято', tone: 'success' },
   rejected: { label: 'Відхилено', tone: 'danger' },
-  withdrawn: { label: 'Відкликано', tone: 'neutral' },
-  closed: { label: 'Закрито', tone: 'neutral' },
-  left: { label: 'Ти вийшов(-ла)', tone: 'neutral' },
-  removed: { label: 'Вилучено організатором', tone: 'neutral' },
+  cancelled: { label: 'Скасовано', tone: 'neutral' },
 };
 export const requestStatus = (status) => REQUEST_STATUS[status] || { label: 'Невідомий стан', tone: 'neutral' };
 
 const ACTIVITY_STATUS = {
   open: { label: 'Відкрито', tone: 'success' },
   completed: { label: 'Завершено', tone: 'neutral' },
-  cancelled: { label: 'Скасовано', tone: 'danger' },
 };
 export const activityStatus = (status) => ACTIVITY_STATUS[status] || null;

@@ -6,8 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseApiDate, formatTime, kyivLocalToUtcIso, toKyivInputValue, kyivDayBoundsUtc,
-  kyivOffsetMinutes, plural, count, dateStamp, requestStatus, initials,
+  parseApiDate, formatTime, kyivLocalToUtcIso, toKyivInputValue,
+  kyivOffsetMinutes, plural, count, requestStatus, initials,
 } from '../../app/static/js/core/format.js';
 
 test('рядок без зони з API трактується як UTC', () => {
@@ -55,17 +55,6 @@ test('перехід на зимовий час: неоднозначний 03:3
   assert.equal(formatTime('2026-10-25T01:30:00'), '03:30');
 });
 
-test('межі дня для фільтрів', () => {
-  assert.deepEqual(kyivDayBoundsUtc('2026-12-01'), { from: '2026-11-30T22:00:00Z', to: '2026-12-01T21:59:59Z' });
-  assert.deepEqual(kyivDayBoundsUtc('2026-07-01'), { from: '2026-06-30T21:00:00Z', to: '2026-07-01T20:59:59Z' });
-  assert.equal(kyivDayBoundsUtc('01.12.2026'), null);
-});
-
-test('штамп дати показує день за Києвом, а не за UTC', () => {
-  // 31.12 22:30 UTC — це вже 1 січня за Києвом
-  assert.equal(dateStamp('2026-12-31T22:30:00').day, '1');
-});
-
 test('українська множина', () => {
   const forms = ['план', 'плани', 'планів'];
   const cases = { 0: 'планів', 1: 'план', 2: 'плани', 4: 'плани', 5: 'планів', 11: 'планів', 12: 'планів', 14: 'планів', 21: 'план', 22: 'плани', 25: 'планів', 101: 'план', 111: 'планів' };
@@ -75,7 +64,7 @@ test('українська множина', () => {
 
 test('статуси й ініціали', () => {
   assert.equal(requestStatus('pending').label, 'Очікує рішення');
-  assert.equal(requestStatus('withdrawn').label, 'Відкликано');
+  assert.equal(requestStatus('cancelled').label, 'Скасовано');
   assert.equal(requestStatus('<img src=x>').label, 'Невідомий стан');
   assert.equal(initials('  олена'), 'О');
   assert.equal(initials(''), '?');

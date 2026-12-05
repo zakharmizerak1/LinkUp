@@ -1,36 +1,34 @@
-// Кнопка «Показати ще» для серверної пагінації. Новий запит фільтрів скасовує старий (ключ у api()).
+// Кнопка «Показати ще» для списків з пагінацією offset/limit.
+// Сервер повертає { items, has_more }; кнопка видна, поки has_more === true.
 import { h, announce } from '../core/dom.js';
-import { isAborted } from '../api/client.js';
-import { readPage } from '../api/pagination.js';
 import { toastError } from './toast.js';
 
 /**
- * loadMore({ fetchPage(offset) → Promise<Page>, append(items), onNext?(offset|null), label? }) → { node, setNext(offset|null) }
- * Кнопка прихована, доки сервер не повідомив `next_offset`.
+ * loadMore({ fetchPage(offset) → Promise<{items, has_more}>, append(items) }) → { node, update(page, shownCount) }
  */
-export function loadMore({ fetchPage, append, onNext, label = 'Показати ще' }) {
-  let next = null;
-  const button = h('button', { type: 'button', class: 'btn btn-secondary' }, label);
-  const node = h('div', { class: 'load-more' }, button);
-  const sync = () => { node.hidden = next === null; };
+export function loadMore({ fetchPage, append }) {
+  let offset = 0;
+  const button = h('button', { type: 'button', class: 'btn btn-secondary' }, 'Показати ще');
+  const node = h('div', { class: 'load-more', hidden: true }, button);
+
   button.addEventListener('click', async () => {
-    if (next === null || button.disabled) return;
     button.disabled = true;
-    button.setAttribute('aria-busy', 'true');
     try {
-      const page = readPage(await fetchPage(next));
+      const page = await fetchPage(offset);
       append(page.items);
-      next = page.next;
-      onNext?.(next);
-      sync();
-      announce(page.items.length ? `Додано ще ${page.items.length}` : 'Більше нічого немає');
+      update(page, offset + page.items.length);
+      announce(`Додано ще ${page.items.length}`);
     } catch (error) {
-      if (!isAborted(error)) toastError(error.message);
+      toastError(error.message);
     } finally {
       button.disabled = false;
-      button.removeAttribute('aria-busy');
     }
   });
-  sync();
-  return { node, setNext(value) { next = value ?? null; sync(); } };
+
+  /** Після першої сторінки (або наступної): запам'ятовує, скільки вже показано. */
+  function update(page, shown) {
+    offset = shown;
+    node.hidden = !page.has_more;
+  }
+  return { node, update };
 }

@@ -1,109 +1,121 @@
-// Профіль (/profile): ті самі секції, що й в анкеті, згруповані в розділи — основне, цілі й інтереси,
-// уподобання, приватність — плюс безпека акаунта. Кожен розділ зберігає весь профіль одним запитом,
-// бо запланований PUT /api/me/onboarding замінює профіль цілком (`save_profile`).
-import { h, mount } from '../core/dom.js';
+// Мій профіль: дані, інтереси, аватар і зміна пароля.
+// Email і дата народження видно лише тут; іншим людям сервер показує тільки вік.
+import { h, icon, mount } from '../core/dom.js';
 import { getState, setState } from '../core/store.js';
-import { me as meApi, auth as authApi } from '../api/endpoints.js';
-import { persistProfile, loadLookups } from '../api/profile.js';
-import { clearSession } from '../core/session.js';
-import { navigate } from '../core/router.js';
-import { confirmDialog } from '../components/dialog.js';
-import { field, validate, showServerError, formError, submitButton, withBusy } from '../components/form.js';
-import { buildSections } from '../components/profile-sections.js';
-import { loading, errorState } from '../components/states.js';
+import { api, setCsrfToken } from '../api.js';
+import { field, validate, showServerError, formError, submitButton, withBusy, chipGroup, checkedIds } from '../components/form.js';
+import { avatar } from '../components/avatar.js';
+import { loading, doneLoading, errorState } from '../components/states.js';
 import { toast, toastError } from '../components/toast.js';
-import { signInGate } from './gate.js';
-import { profileFromServer, validateStep, ageOn } from '../core/social-model.js';
-import { avatarEl, photoManager } from '../components/photos.js';
+import { requireUser } from './gate.js';
+import { passwordField } from './auth.js';
 
-const GROUPS = [
-  { id: 'main', title: 'Основне', sections: ['about', 'profile'], steps: ['about', 'profile'] },
-  { id: 'interests', title: 'Цілі та інтереси', sections: ['goals', 'interests'], steps: [] },
-  { id: 'prefs', title: 'Уподобання', sections: ['company', 'schedule'], steps: ['company', 'schedule'] },
-  { id: 'privacy', title: 'Приватність', sections: ['privacy'], steps: [] },
-];
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
-export const profilePage = {
-  title: 'Мій профіль',
-  render(container) {
-    const { me } = getState();
-    if (!me) { signInGate(container, 'Твій профіль', 'Увійди, щоб редагувати профіль.'); return; }
-    const model = profileFromServer(me);
-    const age = ageOn(model.birth_date);
-    const body = h('div', { class: 'stack' });
-    const headAvatar = h('span', {}, avatarEl(me.name, null, 'xl', model.district_id));
-    const photos = photoManager({ name: me.name, onAvatar: (photo) => headAvatar.replaceChildren(avatarEl(me.name, photo?.thumb_url, 'xl', model.district_id)) });
-    container.append(h('section', { class: 'page container-narrow', 'aria-labelledby': 'profile-title' },
-      h('div', { class: 'page-head profile-head' },
-        headAvatar,
-        h('div', {}, h('h1', { id: 'profile-title' }, me.name),
-          h('p', {}, age !== null ? `${age} р. · ` : '', 'Що бачать інші, налаштовується в розділі «Приватність». Email бачиш лише ти.'),
-          h('a', { class: 'btn btn-ghost btn-sm', href: `/people?user=${me.id}` }, 'Як мене бачать інші'))),
-      model.onboarding_completed ? null : h('p', { class: 'alert alert-info' }, 'Анкету ще не завершено: без неї тебе не знайдуть у пошуку людей. ', h('a', { href: '/welcome' }, 'Пройти анкету')),
-      photos, body, securityPanel()));
+function avatarSection(me, onChange) {
+  const input = h('input', { type: 'file', id: 'avatar-file', accept: AVATAR_TYPES.join(','), class: 'visually-hidden' });
+  const remove = h('button', { type: 'button', class: 'btn btn-ghost btn-sm', hidden: !me.has_avatar }, 'Видалити фото');
+  const save = async (request) => {
+    try { onChange(await request()); } catch (error) { toastError(error.message); }
+  };
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    input.value = '';
+    if (!file) return;
+    if (!AVATAR_TYPES.includes(file.type)) { toastError('Підтримуються лише JPEG, PNG і WebP.'); return; }
+    if (file.size > 5 * 1024 * 1024) { toastError('Файл більший за 5 МБ.'); return; }
+    save(() => api('/me/avatar', { method: 'POST', body: file }));
+  });
+  remove.addEventListener('click', () => save(() => api('/me/avatar', { method: 'DELETE' })));
+  return h('div', { class: 'page-head profile-head' }, avatar(me, 'xl'),
+    h('div', { class: 'stack-xs' },
+      h('h1', { id: 'profile-title' }, me.name),
+      h('p', { class: 'muted' }, `${me.email} · ${me.age} р.`),
+      h('div', { class: 'action-row' },
+        h('label', { class: 'btn btn-secondary btn-sm', for: 'avatar-file' }, icon('camera', 'icon icon-sm'), 'Змінити фото'), input, remove),
+      h('p', { class: 'field-hint' }, 'JPEG, PNG або WebP до 5 МБ. Метадані (зокрема геолокацію) видаляємо.')));
+}
 
-    const sectionForm = (group, lookups) => {
-      const sections = buildSections(group.sections, model, lookups);
-      const submit = submitButton(`Зберегти: ${group.title.toLowerCase()}`, { variant: 'secondary' });
-      const form = h('form', { class: 'stack panel', novalidate: true, 'aria-labelledby': `pf-${group.id}` },
-        h('h2', { id: `pf-${group.id}`, class: 'h3' }, group.title), sections.nodes, formError(), h('div', {}, submit));
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        sections.read();
-        const errors = Object.assign({}, ...group.steps.map((s) => validateStep(s, model)));
-        if (Object.keys(errors).length) { showServerError(form, { fields: errors, message: 'Перевір виділені поля.' }); return; }
-        try {
-          await withBusy(submit, () => persistProfile(model));
-          container.querySelector('#profile-title').textContent = model.name;
-          toast('Профіль оновлено');
-        } catch (error) { showServerError(form, error); }
-      });
-      return form;
+function profileForm(me, onSaved) {
+  const { districts, interests } = getState();
+  const fields = [
+    field({ label: 'Ім’я', name: 'name', required: true, minlength: 2, maxlength: 60, value: me.name }),
+    field({ label: 'Дата народження', name: 'birth_date', type: 'date', required: true, value: me.birth_date, hint: 'Іншим показуємо лише вік.' }),
+    field({ label: 'Район Львова', name: 'district_id', type: 'select', optional: true, value: me.district_id,
+      options: [{ value: '', label: 'Не вказувати' }, ...districts.map((d) => ({ value: d.id, label: d.name }))] }),
+    field({ label: 'Про себе', name: 'bio', type: 'textarea', optional: true, maxlength: 500, rows: 3, value: me.bio }),
+  ];
+  const errorBox = formError();
+  const submit = submitButton('Зберегти профіль');
+  const form = h('form', { class: 'stack profile-form', novalidate: true, 'aria-labelledby': 'about-title' },
+    h('h2', { id: 'about-title', class: 'h3' }, 'Про мене'),
+    fields.map((f) => f.el),
+    chipGroup({ legend: 'Інтереси', name: 'interest_ids', items: interests, selected: me.interest_ids, hint: 'За ними рахуємо збіг з іншими людьми. До 20.' }),
+    errorBox, submit);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!validate(form)) return;
+    const value = (name) => form.elements[name].value.trim();
+    const body = {
+      name: value('name'), birth_date: value('birth_date'), bio: value('bio'),
+      district_id: value('district_id') ? Number(value('district_id')) : null,
+      interest_ids: checkedIds(form, 'interest_ids'),
     };
+    try {
+      onSaved(await withBusy(submit, () => api('/me', { method: 'PUT', body })));
+      toast('Профіль збережено');
+    } catch (error) {
+      showServerError(form, error);
+    }
+  });
+  return form;
+}
 
-    const load = () => {
-      loading(body, 'Завантажуємо профіль', 2);
-      loadLookups()
-        .then((lookups) => mount(body, GROUPS.map((g) => sectionForm(g, lookups))))
-        .catch((error) => mount(body, errorState(error, load)));
-    };
-    load();
-  },
-};
-
-/** Безпека акаунта: зміна пароля (відкликає інші сесії) і вихід з усіх пристроїв. */
-function securityPanel() {
-  const current = field({ label: 'Поточний пароль', name: 'current_password', type: 'password', required: true, maxlength: 128, autocomplete: 'current-password' });
-  const next = field({ label: 'Новий пароль', name: 'new_password', type: 'password', required: true, minlength: 10, maxlength: 128, autocomplete: 'new-password', hint: 'Щонайменше 10 символів. Після зміни на інших пристроях доведеться увійти знову.' });
+function passwordForm() {
+  const current = passwordField({ name: 'current_password', label: 'Поточний пароль', autocomplete: 'current-password' });
+  const next = passwordField({ name: 'new_password', label: 'Новий пароль', minlength: 8, autocomplete: 'new-password', hint: 'Щонайменше 8 символів. Інші пристрої вийдуть з акаунта.' });
+  const errorBox = formError();
   const submit = submitButton('Змінити пароль', { variant: 'secondary' });
-  // Прихований username допомагає менеджерам паролів зберегти новий пароль для правильного акаунта.
-  const username = h('input', { type: 'email', name: 'username', autocomplete: 'username', value: getState().me?.email || '', hidden: true, readonly: true, tabindex: '-1', 'aria-hidden': 'true' });
-  const form = h('form', { class: 'stack', novalidate: true }, username, current.el, next.el, formError(), h('div', {}, submit));
+  const form = h('form', { class: 'stack', novalidate: true, 'aria-labelledby': 'password-title' },
+    h('h2', { id: 'password-title', class: 'h3' }, 'Пароль'), current.el, next.el, errorBox, submit);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!validate(form)) return;
     try {
-      await withBusy(submit, () => meApi.changePassword({ current_password: form.elements.current_password.value, new_password: form.elements.new_password.value }));
+      await withBusy(submit, () => api('/me/password', { method: 'PUT', body: { current_password: current.input.value, new_password: next.input.value } }));
+      // Сервер завершив усі сесії й відкрив нову — беремо її CSRF-токен.
+      setCsrfToken((await api('/auth/session')).csrf_token);
       form.reset();
-      toast('Пароль змінено. Інші пристрої вийшли з акаунта.');
-    } catch (error) { showServerError(form, error); }
+      toast('Пароль змінено');
+    } catch (error) {
+      showServerError(form, error);
+    }
   });
-
-  const everywhere = h('button', { type: 'button', class: 'btn btn-ghost' }, 'Вийти на всіх пристроях');
-  everywhere.addEventListener('click', async () => {
-    const ok = await confirmDialog({ title: 'Вийти на всіх пристроях?', message: 'Усі сесії, зокрема ця, завершаться. Щоб продовжити, увійди знову.', confirmLabel: 'Вийти всюди', danger: true });
-    if (!ok) return;
-    try {
-      await withBusy(everywhere, () => authApi.logoutAll());
-      clearSession();
-      setState({ me: null });
-      navigate('/');
-      toast('Усі сесії завершено');
-    } catch (error) { toastError(error.message); }
-  });
-
-  return h('section', { class: 'stack panel', 'aria-labelledby': 'security-title' },
-    h('h2', { id: 'security-title', class: 'h3' }, 'Безпека акаунта'),
-    form,
-    h('div', { class: 'stack' }, h('p', { class: 'muted small' }, 'Загубив телефон чи входив з чужого комп’ютера? Заверши всі сесії одразу.'), h('div', {}, everywhere)));
+  return form;
 }
+
+export const profilePage = {
+  title: 'Мій профіль',
+  render(container) {
+    if (!requireUser(container, 'Мій профіль')) return;
+    const root = h('section', { class: 'page container-narrow stack', 'aria-labelledby': 'profile-title' });
+    container.append(root);
+    const draw = (me) => {
+      setState({ me });
+      mount(root, avatarSection(me, draw), profileForm(me, draw), passwordForm(),
+        h('p', {}, h('a', { href: `/people/${me.id}` }, 'Як мій профіль бачать інші')));
+    };
+    const load = async () => {
+      loading(root, 'Завантажуємо профіль', 1);
+      try {
+        const me = await api('/me');
+        doneLoading(root);
+        draw(me);
+      } catch (error) {
+        doneLoading(root);
+        mount(root, errorState(error, load));
+      }
+    };
+    load();
+  },
+};

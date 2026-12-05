@@ -463,7 +463,7 @@ tr:last-child td { border-bottom: 0; }
 .check-title { font-weight: 600; }
 .privacy-list .check-row + .check-row { border-block-start: 1px solid var(--color-line); }
 .unavailable-state .icon-lg { color: var(--color-text-muted); }
-.filter-actions, .relation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.filter-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .person-grid { display: grid; gap: var(--space-4); padding: 0; margin: 0; list-style: none; }
 .person-card { position: relative; border-top: 6px solid var(--line-c, var(--color-rule)); }
 @media (min-width: 640px) { .person-grid { grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); } }
@@ -471,7 +471,7 @@ tr:last-child td { border-bottom: 0; }
 .person-card .h4 { font-size: 1.125rem; font-weight: 700; }
 .person-card .h4 a { color: inherit; text-decoration: none; }
 .person-card .h4 a::after { content: ""; position: absolute; inset: 0; }
-.person-card .relation-actions, .person-card .btn { position: relative; z-index: 1; }
+.person-card .btn { position: relative; z-index: 1; }
 .person-card-head { display: flex; align-items: center; gap: var(--space-3); min-inline-size: 0; }
 .person-card-head a { overflow-wrap: anywhere; }
 .person-bio { margin: 0; color: var(--color-text-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -479,20 +479,17 @@ tr:last-child td { border-bottom: 0; }
 .match-label { font-size: var(--text-caption); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
 .match-track { display: block; block-size: 0.5rem; background: var(--color-surface-sunken); overflow: hidden; }
 .match-fill { display: block; block-size: 100%; inline-size: 0; background: var(--color-text); }
-.person-list, .nearby-list { display: grid; gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
+.person-list { display: grid; gap: var(--space-3); padding: 0; margin: 0; list-style: none; }
 .person-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .card.person-row { flex-direction: row; }
 .person-row-main { flex: 1 1 10rem; min-inline-size: 0; overflow-wrap: anywhere; }
 .tag-list { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
-.nearby-item { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
-.nearby-item a { overflow-wrap: anywhere; }
-.nearby { margin-block-start: var(--space-3); }
 .btn.is-saved { color: var(--color-danger); }
 .btn.is-saved .icon { fill: currentColor; }
 
 /* Схематична карта (SVG без тайлів) і групи чатів */
 .view-toggle { display: flex; justify-content: flex-end; }
-.map-frame { position: relative; border: var(--rule-w) solid var(--color-rule); background: var(--color-surface); overflow: hidden; }
+.map-frame { position: relative; isolation: isolate; /* шари Leaflet (z-index 400+) не перекривають навігацію */ border: var(--rule-w) solid var(--color-rule); background: var(--color-surface); overflow: hidden; }
 .map-canvas { display: block; inline-size: 100%; block-size: auto; aspect-ratio: 1; max-block-size: 70vh; touch-action: none; cursor: grab; }
 .map-grid line { stroke: var(--color-line); stroke-width: 0.02; }
 .map-radius { fill: var(--color-primary-soft); fill-opacity: 0.35; stroke: var(--color-primary); stroke-width: 0.04; stroke-dasharray: 0.15 0.1; }
@@ -512,7 +509,7 @@ tr:last-child td { border-bottom: 0; }
 .count-badge { display: inline-grid; place-items: center; min-inline-size: 1.25rem; block-size: 1.25rem; padding-inline: 0.3rem; margin-inline-start: var(--space-1); border-radius: 999px; background: var(--color-signal); color: var(--color-on-signal); box-shadow: 0 0 0 2px var(--color-text); font-size: 0.75rem; font-weight: 700; line-height: 1; vertical-align: middle; }
 .bell { position: relative; }
 .bell .count-badge { position: absolute; inset-block-start: 0; inset-inline-end: 0; margin: 0; }
-.notification-list, .review-list { display: grid; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
+.notification-list { display: grid; gap: var(--space-2); padding: 0; margin: 0; list-style: none; }
 .card.notification { flex-direction: row; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .notification-main { flex: 1; }
 .notification-dot { inline-size: 0.5rem; block-size: 0.5rem; border-radius: 50%; background: transparent; flex: none; }
@@ -520,13 +517,6 @@ tr:last-child td { border-bottom: 0; }
 .notification.is-unread .notification-main a { font-weight: 600; }
 .stars { color: var(--color-warning-text, #8a5a00); letter-spacing: 0.05em; }
 .stars-off { color: var(--color-line); }
-.rating-badge { font-weight: 600; margin: 0; }
-.card.review { padding: var(--space-3) var(--space-4); gap: var(--space-2); }
-.review-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
-.review-body { margin: 0; overflow-wrap: anywhere; }
-.rating-input { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.rating-option { display: inline-flex; align-items: center; gap: var(--space-1); min-block-size: var(--target-min); padding-inline: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-md); cursor: pointer; }
-.rating-option:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .chart-grid { display: grid; gap: var(--space-4); }
 @media (min-width: 900px) { .chart-grid { grid-template-columns: 1fr 1fr; } }
 .chart { margin: 0; padding: var(--space-4) 0; border: 0; border-top: var(--rule-w) solid var(--color-rule); background: transparent; display: grid; gap: var(--space-3); }
@@ -538,12 +528,7 @@ tr:last-child td { border-bottom: 0; }
 .bar { display: block; block-size: 100%; background: var(--color-primary); }
 
 /* Підтвердження email і відновлення пароля */
-.check-mail { text-align: start; justify-items: start; }
-.check-mail > .icon-lg { width: 3rem; height: 3rem; margin-bottom: var(--space-2); padding: 0.625rem; background: var(--color-signal); color: var(--color-on-signal); }
 /* Заголовок отримує фокус програмно після переходу — рамка тут лише заважає. */
-.check-mail h1:focus:not(:focus-visible), .check-mail h1[tabindex="-1"]:focus { outline: none; }
-.check-mail h1, .check-mail h2 { margin: 0; }
-.check-mail .btn-block { width: 100%; }
 .icon.spin { animation: spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .icon.spin { animation: none; } }
 
@@ -552,26 +537,9 @@ tr:last-child td { border-bottom: 0; }
 .avatar > img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .avatar-xl { --size: 5.5rem; }
 .row-wrap { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.photo-avatar-row { display: flex; gap: var(--space-4); align-items: center; }
-.photo-gallery-head { display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; align-items: flex-start; }
-.photo-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
-.photo-tile { position: relative; border-radius: var(--radius-md, 12px); overflow: hidden; background: var(--color-surface-2, #f1efec); aspect-ratio: 1; }
-.photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.photo-tile a { display: block; height: 100%; }
-.photo-tile a:focus-visible { outline: 3px solid var(--color-focus, var(--color-primary)); outline-offset: -3px; }
-.photo-tile-actions { position: absolute; inset: auto 0 0 0; display: flex; justify-content: center; gap: var(--space-1); padding: var(--space-1); background: color-mix(in srgb, var(--color-surface) 88%, transparent); }
-.photo-tile-actions .btn[disabled] { opacity: 0.35; }
-@media (max-width: 480px) { .photo-avatar-row { align-items: flex-start; } }
 
 /* Історія пошуку (FR-022) */
-.history-panel { margin-block: var(--space-2); }
-.history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.history-item { display: flex; align-items: center; gap: var(--space-2); }
-.history-apply { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: var(--space-3); text-align: start;
   padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: inherit; font: inherit; cursor: pointer; }
-.history-apply:hover { border-color: var(--color-primary); }
-.history-apply:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
-.history-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Leaflet-карта (FR-029). Leaflet-стилі підвантажуються лише разом із картою. */
 .leaflet-canvas { inline-size: 100%; block-size: min(60vh, 28rem); background: var(--color-surface-sunken, var(--color-surface)); }
@@ -587,17 +555,12 @@ tr:last-child td { border-bottom: 0; }
 .map-pin:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 path.map-area { fill: var(--color-text-muted); fill-opacity: 0.12; stroke: var(--color-text-muted); stroke-width: 1; stroke-dasharray: 4 4; }
 path.map-radius-area { fill: #ffd400; fill-opacity: 0.12; stroke: #0d0d0d; stroke-width: 1.5; stroke-dasharray: 6 4; }
-.map-popup-body { display: grid; gap: var(--space-1); }
-.map-popup-body p { margin: 0; }
 .map-popup-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
-.map-sync-list { list-style: none; padding: 0; }
-.map-sync-list li { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; padding-block: 2px; }
-.map-sync-list li.is-active { background: var(--color-primary-soft); }
 @media (prefers-reduced-motion: reduce) { .leaflet-fade-anim .leaflet-tile, .leaflet-zoom-anim .leaflet-zoom-animated { transition: none !important; } }
 
 /* ---- Концепція C: списки як табло — рейка зверху, тонкі лінії між рядками, без карток ---- */
-.person-list, .notification-list, .review-list, .nearby-list { gap: 0; border-top: var(--rule-w) solid var(--color-rule); }
-.person-list > .card, .notification-list > .card, .review-list > .card, .nearby-list > .card {
+.person-list, .notification-list { gap: 0; border-top: var(--rule-w) solid var(--color-rule); }
+.person-list > .card, .notification-list > .card {
   border: 0; border-bottom: 1px solid var(--color-line); background: transparent; padding-inline: 0;
 }
 .notification.is-unread { background: var(--color-primary-soft); padding-inline: var(--space-3); }

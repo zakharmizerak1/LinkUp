@@ -34,22 +34,3 @@ export function safeNextPath(value, fallback = '/') {
   }
 }
 
-/** Ціле додатне число з рядка (ID в URL) або null. */
-export function positiveInt(value) {
-  if (typeof value !== 'string' && typeof value !== 'number') return null;
-  const s = String(value);
-  if (!/^\d{1,9}$/.test(s)) return null;
-  const n = Number(s);
-  return n > 0 ? n : null;
-}
-
-/**
- * Токен із фрагмента посилання листа (#token=…). Одразу прибирає фрагмент з адреси та історії (replaceState),
- * щоб токен не лишився в історії браузера, закладках чи скриншоті. Повертає '' для неповного чи зіпсованого токена.
- */
-export function takeFragmentToken(loc = globalThis.location, hist = globalThis.history) {
-  const params = new URLSearchParams(String(loc?.hash || '').replace(/^#/, ''));
-  const token = params.get('token') || '';
-  if (loc?.hash) hist?.replaceState(hist.state, '', loc.pathname + loc.search);
-  return /^[A-Za-z0-9_-]{16,128}$/.test(token) ? token : '';
-}

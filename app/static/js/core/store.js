@@ -2,10 +2,11 @@
 // Стан сторінок (фільтри, вибрана активність) живе в URL, а не тут.
 
 const state = {
-  me: null,          // поточний користувач або null
-  categories: [],    // довідник категорій
-  interests: [],     // довідник інтересів
-  ready: false,      // довідники й сесію завантажено
+  me: null,                                 // поточний користувач або null
+  categories: [],                           // довідники з /api/categories, /api/interests, /api/districts
+  interests: [],
+  districts: [],
+  unread: { notifications: 0, messages: 0 },
 };
 
 const listeners = new Set();
@@ -22,5 +23,4 @@ export function subscribe(listener) {
   return () => listeners.delete(listener);
 }
 
-export const isSignedIn = () => Boolean(state.me);
-export const isAdmin = () => state.me?.role === 'admin';
+export const interestName = (id) => state.interests.find((i) => i.id === id)?.name || '';
