@@ -1,18 +1,19 @@
 # API LinkUp
 
-45 маршрутів JSON під `/api`. Інтерактивна документація Swagger — http://127.0.0.1:8780/docs.
+46 маршрутів JSON під `/api` і `GET /api/health`. Інтерактивна документація Swagger — http://127.0.0.1:8780/docs (лише локально; на хостингу вимкнена змінною `LINKUP_API_DOCS=0`).
 
-**Правила для всіх запитів.** Сесія — cookie `linkup_session`. Запити, що змінюють дані (`POST`, `PUT`, `PATCH`, `DELETE`), мають заголовок `X-CSRF-Token` (його повертають `/api/auth/*`) і власний `Origin`. Помилки — `{"detail": "текст"}`; помилки полів (422) — ще й `{"fields": {"поле": "текст"}}`. Час — ISO 8601 в UTC. Списки з пагінацією — `{items, has_more}` з параметрами `offset` і `limit`.
+**Правила для всіх запитів.** Сесія — cookie `linkup_session`. Запити, що змінюють дані (`POST`, `PUT`, `PATCH`, `DELETE`), мають заголовок `X-CSRF-Token` (його повертають `/api/auth/*`) і власний `Origin`. Помилки — `{"detail": "текст"}`; помилки полів (422) — ще й `{"fields": {"поле": "текст"}}`. Час — ISO 8601 в UTC. Списки з пагінацією — `{items, has_more}` з параметрами `offset` і `limit`. Тіло запиту — до 64 КБ (аватар — до 5 МБ), інакше 413; з однієї IP-адреси — до 60 змін за хвилину й 5 реєстрацій за годину, інакше 429.
 
 Доступ: **Г** — гість, **К** — увійшов користувач, **О** — організатор плану, **А** — адміністратор.
 
 | Метод і шлях | Доступ | Що робить |
 | --- | --- | --- |
-| `GET /api/health` | Г | перевірка роботи (для Docker) |
+| `GET /api/health` | Г | перевірка роботи й з'єднання з БД (Docker, healthcheck хостингу) |
 | **Вхід** | | |
 | `GET /api/auth/session` | Г | поточна сесія: `{user, csrf_token}` або `{user: null}` |
-| `POST /api/auth/register` | Г | реєстрація `{email, password, name, birth_date, district_id}` (усі поля обов'язкові) і вхід |
-| `POST /api/auth/login` | Г | вхід `{email, password}`; 429 після 5 невдалих спроб |
+| `GET /api/auth/registration` | Г | `{invite_required}` — чи потрібен код запрошення |
+| `POST /api/auth/register` | Г | реєстрація `{email, password, name, birth_date, district_id}` (усі поля обов'язкові; `invite_code` — якщо на сервері задано `LINKUP_INVITE_CODE`) і вхід |
+| `POST /api/auth/login` | Г | вхід `{email, password}`; 429 після 5 невдалих спроб з однієї IP-адреси або 20 з будь-яких за 15 хвилин |
 | `POST /api/auth/logout` | К | вихід, сесія видаляється |
 | **Довідники** | | |
 | `GET /api/categories`, `/api/interests`, `/api/districts` | Г | списки для фільтрів і форм |
