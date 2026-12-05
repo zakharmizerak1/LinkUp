@@ -1,7 +1,7 @@
 /* Стилі сторінок LinkUp поверх дизайн-системи (css/tokens, base, components, layout).
    Концепція C «Маршрути міста»: смуги з одним повідомленням, рейки замість тіней, районні лінії. */
 
-/* ---------- Сфокусований режим (анкета, вхід) ---------- */
+/* ---------- Сфокусований режим (вхід і реєстрація) ---------- */
 body[data-layout="focus"] .site-header,
 body[data-layout="focus"] .bottom-nav,
 body[data-layout="focus"] .site-footer { display: none; }
@@ -17,7 +17,6 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
   padding-block: var(--space-4) var(--space-8);
 }
 .welcome-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding-bottom: var(--space-3); border-bottom: var(--rule-w) solid var(--color-rule); }
-.welcome-body { display: grid; align-content: start; gap: var(--space-6); }
 .welcome-card {
   display: grid;
   gap: var(--space-5);
@@ -31,18 +30,6 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
 }
 .auth-card h1 { font-size: var(--text-h1); }
 .auth-switch { text-align: center; }
-.progress-label { font-size: var(--text-small); font-weight: 700; color: var(--color-text-muted); }
-
-/* Перехід між кроками анкети: напрямок руху вперед/назад (рідкісна дія — можна рух) */
-@keyframes step-in { from { opacity: 0; transform: translateX(24px); } }
-@keyframes step-in-back { from { opacity: 0; transform: translateX(-24px); } }
-.step-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--color-line); }
-.step-actions-end { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
-.summary { display: grid; gap: 0; border-top: var(--rule-w) solid var(--color-rule); }
-.summary-row { display: grid; grid-template-columns: 7rem 1fr auto; align-items: center; gap: var(--space-3); padding-block: var(--space-2); border-bottom: 1px solid var(--color-line); }
-.summary-row dt { font-weight: 700; font-size: var(--text-small); }
-.summary-row dd { margin: 0; font-size: var(--text-small); }
-@media (max-width: 479px) { .summary-row { grid-template-columns: 1fr auto; } .summary-row dd:nth-of-type(1) { grid-column: 1 / -1; grid-row: 2; } }
 
 /* ---------- Жовта смуга (hero) ---------- */
 .signal-band { background: var(--color-signal); color: var(--color-on-signal); }
@@ -51,7 +38,6 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
 .hero-grid { display: grid; gap: var(--space-8); align-items: end; }
 .hero-copy { display: grid; gap: var(--space-5); }
 .display { font-family: var(--font-display); font-weight: 800; font-size: var(--text-display); line-height: 0.95; letter-spacing: -0.035em; text-transform: uppercase; max-width: 12ch; }
-.hero-user .display { font-size: clamp(2.25rem, 1.2rem + 4.4vw, 5rem); max-width: 16ch; }
 .hero-lead { font-size: 1.125rem; font-weight: 500; max-width: 48ch; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .signal-band .btn-primary { --btn-bg: #0d0d0d; --btn-fg: #ffd400; --btn-border: #0d0d0d; }
@@ -112,13 +98,11 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
 .how-band-inner h2 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem); font-weight: 800; text-transform: uppercase; }
 .how-band .how-step h3 { color: inherit; }
 .how-band .how-step .muted { color: #2b2a26; }
-.how-grid { display: grid; gap: var(--space-8); align-items: center; }
 .how-steps { display: grid; gap: var(--space-5); margin: 0 !important; padding: 0; }
 .how-step { display: grid; gap: var(--space-1); padding-top: var(--space-3); border-top: var(--rule-w) solid currentColor; }
 .how-step p { margin: 0; }
 .how-num { font-family: var(--font-display); font-size: 1.75rem; font-weight: 800; line-height: 1; letter-spacing: -0.04em; }
 @media (min-width: 768px) { .how-steps { grid-template-columns: repeat(3, 1fr); gap: var(--space-6); } }
-@media (min-width: 1024px) { .how-grid { grid-template-columns: 1fr 1fr; gap: var(--space-16); } }
 .tips { display: grid; gap: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); padding: 0; border-top: var(--rule-w) solid var(--color-rule); }
 .tip { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3); padding: var(--space-5) var(--space-5) var(--space-5) 0; border-bottom: 1px solid var(--color-rule); }
 @media (min-width: 768px) { .tip + .tip { padding-left: var(--space-5); border-left: 1px solid var(--color-rule); } }
@@ -177,14 +161,10 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
 .request-list { display: grid; gap: 0; border-top: var(--rule-w) solid var(--color-rule); }
 .request-item { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3); align-items: start; padding: var(--space-3) 0; border-bottom: 1px solid var(--color-line); }
 .request-item .badge { grid-column: 2; justify-self: start; }
-.request-body p { overflow-wrap: anywhere; }
 .request-actions { grid-column: 1 / -1; display: flex; gap: var(--space-2); }
 .request-actions .btn { flex: 1; }
 
 /* ---------- Мої плани ---------- */
-.tab-panel { padding-top: var(--space-6); }
-.tab-panel:focus-visible { outline-offset: 4px; }
-.tab-count { margin-left: var(--space-2); }
 
 /* ---------- Профіль ---------- */
 .profile-head { justify-content: flex-start; align-items: center; }
@@ -232,8 +212,6 @@ body[data-layout="focus"] main { padding-bottom: var(--space-12); }
 .stat { display: flex; flex-direction: column-reverse; gap: var(--space-1); padding: var(--space-4) var(--space-4) var(--space-4) 0; border-bottom: 1px solid var(--color-rule); background: transparent; }
 .stat dt { font-size: var(--text-caption); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); }
 .stat-value { margin: 0; font-family: var(--font-display); font-size: clamp(2rem, 1.6rem + 1.6vw, 3rem); font-weight: 800; letter-spacing: -0.04em; line-height: 1; }
-.home-alert { margin-bottom: var(--space-6); }
-.home-alert a { font-weight: 700; }
 
 /* ---------- Помилки ---------- */
 .error-page { display: grid; gap: var(--space-4); justify-items: start; padding-block: var(--space-12); }

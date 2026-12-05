@@ -66,6 +66,6 @@ node --test tests/frontend
 - [База даних](docs/DATABASE.md) — ER-діаграма, ключі, зв'язки, 3НФ, обмеження, індекси, представлення, тригер.
 - [Транзакції](docs/TRANSACTIONS.md) — атомарне прийняття останнього місця, ліміт входу, прийняття дружби.
 - [Демонстрація в DBeaver](docs/DBEAVER_DEMO.md) — покроково: підключення, ER-діаграма, JOIN, GROUP BY, тригер, транзакція, EXPLAIN.
-- [API](docs/API.md) · [Безпека](docs/SECURITY.md) · [Тестування](docs/TESTING.md) · [Вимоги](docs/REQUIREMENTS.md) · [Рішення Р1–Р12](docs/DECISIONS.md)
+- [API](docs/API.md) · [Безпека](docs/SECURITY.md) · [Тестування](docs/TESTING.md) · [Вимоги](docs/REQUIREMENTS.md) · [Рішення](docs/DECISIONS.md)
 
 Повна версія з анкетою, відгуками, скаргами й груповими чатами збережена в тегах `v0.9.0-functional` і `v0.9.1-urban-design`.

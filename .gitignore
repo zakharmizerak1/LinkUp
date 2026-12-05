@@ -35,8 +35,10 @@ htmlcov/
 *.sqlite*-shm
 *.sqlite*-wal
 
-# Impeccable settings and hook consent for this machine
-/.impeccable/*.local.json
+# Local tool output (browser tests, agent tools)
+/.playwright-mcp/
+/.impeccable/
+/.claude/
 
 # Uploaded profile photos (LINKUP_MEDIA_DIR); never commit user files
 /media/
