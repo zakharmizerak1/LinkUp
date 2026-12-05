@@ -6,7 +6,8 @@
 - **Схема:** `db/schema.sql` (12 таблиць, тригер), `db/views.sql` (4 представлення), `db/seed.sql` (синтетичні дані), `db/app_role.sh` (роль `linkup_app` з обмеженими правами). Файли виконуються під час першої ініціалізації тому БД.
 - **Backend:** `app/routers/*` — по одному файлу на розділ API; `app/security.py` — паролі (Argon2id), сесії (HttpOnly cookie, у БД лише SHA-256 токена), CSRF, ліміт входу.
 - **Frontend:** `app/static/app.js` (маршрути), `js/api.js` (єдиний клієнт), `js/pages/*`, `js/components/*`, `js/core/*`.
-- **Тести:** `tests/*.py` на окремій тестовій БД `linkup_test`, `tests/frontend/*.mjs` (`node --test tests/frontend`).
+- **Тести:** `tests/*.py` на окремій тестовій БД `linkup_test`, `tests/frontend/*.mjs` (`node --test tests/frontend`). Результати — [TESTING.md](TESTING.md).
+- **Документація:** [DATABASE](DATABASE.md), [TRANSACTIONS](TRANSACTIONS.md), [API](API.md), [SECURITY](SECURITY.md), [STUDENT_GUIDE](../STUDENT_GUIDE.md).
 
 ## Межі відповідальності
 

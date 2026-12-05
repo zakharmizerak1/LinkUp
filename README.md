@@ -1,119 +1,70 @@
-# LinkUp
+# LinkUp — навчальна версія
 
-LinkUp — навчальний вебзастосунок для пошуку компанії на спільні активності. Проєкт побудований на **Python, FastAPI, SQLite, SQLAlchemy та звичайному HTML/CSS/JavaScript**. Один сервер обслуговує API і сторінку, тому для локального запуску не потрібні Docker, Node.js або окремий frontend-сервер.
+Курсова робота з дисципліни «Бази даних»: вебзастосунок для пошуку людей для спільних активностей у Львові за заданими критеріями (категорія, район, дата, вік, спільні інтереси).
 
-## Можливості
+**Стек:** PostgreSQL 17 · Python 3.14 · FastAPI · SQLAlchemy 2 · psycopg 3 · HTML/CSS/JavaScript без збирача · Leaflet/OpenStreetMap · Docker Compose (2 сервіси).
 
-- Реєстрація, вхід і редагування профілю з інтересами.
-- Окрема анкета знайомства: гість обирає інтереси й місто, потім обов’язково створює акаунт; на першому екрані можна увійти в уже наявний акаунт.
-- Створення, перегляд, редагування та видалення активностей.
-- Пошук за містом, категорією, датою, текстом і наявністю вільних місць.
-- Заявки зі станами `pending`, `accepted`, `rejected`; автор активності приймає або відхиляє їх.
-- Окремі сторінки: головна, активності, «Мої плани», профіль та адмін-панель.
-- Список автора та підтверджених учасників, обмеження місткості.
-- Приватні чати для організатора та учасників із підтвердженими заявками; оновлення повідомлень відбувається автоматично.
-- Адаптивний інтерфейс, плавні переходи між сторінками, інтерактивні стани форм і мобільна навігація.
-- Seed-дані для демонстрації та SQL-файл початкової схеми.
+> Версія призначена для локальної демонстрації. Вона не готова до публічного використання без окремої перевірки безпеки (немає підтвердження email і HTTPS).
 
-## Запуск локально
+## Запуск за 3 команди
 
-Потрібен Python 3.10 або новіший.
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate       # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python seed.py
-uvicorn app.main:app --reload
-```
-
-Відкрийте [http://127.0.0.1:8000](http://127.0.0.1:8000). HTTP-документація API доступна лише за `LINKUP_ENV=development` або `dev`. Поточні контракти наведено в [API_CONTRACTS.md](docs/API_CONTRACTS.md).
-
-Демо-профіль: `demo@linkup.local` / `demo12345`. SQLite-база `linkup.db` створюється в робочому каталозі. Для незалежного локального набору даних задай інший SQLite-файл через `DATABASE_URL`.
-
-## PostgreSQL через Docker Compose
-
-Окреме локальне середовище для перевірки PostgreSQL 17 та Alembic запускається без наявної SQLite-бази. Compose очікує готовності PostgreSQL, виконує міграції одноразовим сервісом `migrate` і запускає API після успішної міграції. PostgreSQL доступний усередині мережі Compose, API публікується тільки на `127.0.0.1`.
-
-1. Скопіюй `.env.example` у `.env`. Заповни три різні паролі для PostgreSQL і випадковий `LINKUP_SECRET` довжиною щонайменше 32 символи. `.env` містить локальні секрети й виключений з Git.
-2. Виконай команди та відкрий застосунок за портом `LINKUP_PORT` (типово 8000).
+Потрібен Docker Desktop.
 
 ```sh
-docker compose config --quiet
+cp .env.example .env          # і впиши два довгі випадкові паролі
 docker compose up --build -d --wait
-docker compose exec app python seed.py --catalog-only
-docker compose exec app python create_admin.py
+start http://127.0.0.1:8780   # macOS: open, Linux: xdg-open
 ```
 
-Команда `--catalog-only` додає категорії та інтереси. Користувачів створюють через реєстрацію або інтерактивну адміністративну команду. Для зупинки виконай `docker compose down`, іменований том збережеться. Паролі ролей ініціалізуються під час першого запуску порожнього тому. Пізніша зміна `.env` не змінює вже створені ролі. Помилки старту можна переглянути через `docker compose logs db migrate app`.
+Під час першого запуску PostgreSQL сам виконує `db/schema.sql`, `db/views.sql`, `db/seed.sql` і `db/app_role.sh`. Демо-користувачі (синтетичні): `olena`, `taras`, `iryna`, `maksym`, `sofia`, `andrii`, `marta`, `yurii` — адреса `<ім'я>@demo.linkup`, пароль `demo-pass-2026`.
 
-Сервіс `migrate` працює під `linkup_owner`. API використовує `linkup_app` з дозволами DML на таблиці застосунку та без дозволу змінювати схему й версію Alembic. Локальний суперкористувач PostgreSQL потрібний для початкової підготовки ролей. Цей Compose призначений для розробки. Перед deployment Claude Code проводить фінальну перевірку безпеки, а Codex готує погоджену конфігурацію розгортання.
-
-### Міграції та тести
-
-Alembic керує схемою PostgreSQL через `DATABASE_URL=postgresql+psycopg://…`. Початкова ревізія відтворює вісім таблиць чинного API. Ревізії 0002–0003 додають ядро P0 і SQL-об’єкти. [Схема](docs/DATABASE_IMPLEMENTATION.md) Для PostgreSQL імпорт і запуск FastAPI не створюють таблиці. Зміни моделей і міграцій перевіряються командою `alembic check`. Початковий downgrade видаляє таблиці, тому для нього використовується тільки ізольована тестова схема.
+Адміністратора створює команда (пароль запитується двічі й не потрапляє в історію терміналу):
 
 ```sh
-docker compose run --rm --no-deps \
-  -e LINKUP_TEST_POSTGRES_URL=postgresql+psycopg://linkup_owner@db:5432/linkup \
-  migrate python -m pytest -q
+docker compose exec app python manage.py create-admin admin@demo.linkup "Адміністратор" 1995-01-15
+docker compose exec app python manage.py reset-password olena@demo.linkup   # новий пароль і завершення всіх сесій
 ```
 
-У PowerShell введи команду одним рядком. Тести PostgreSQL використовують окремі тимчасові схеми. Для ручного запуску ззовні Compose вкажи `LINKUP_TEST_POSTGRES_URL` лише для тестового PostgreSQL. Без цього параметра запускаються перевірки SQLite, а PostgreSQL-сценарії пропускаються. [План перенесення даних](docs/DATABASE_MIGRATION_PLAN.md)
+Зупинка — `docker compose down` (дані залишаються в томі `linkup-study_pgdata`). Почати з чистої бази — `docker compose down -v` і знову `up`.
 
-## Адмін-панель
+## Підключення DBeaver
 
-Звичайна форма реєстрації не може створити адміністратора або змінити роль. Зупини сервер і з папки проєкту виконай:
+| Поле | Значення |
+| --- | --- |
+| Host / Port | `127.0.0.1` / `5433` |
+| Database | `linkup_study` |
+| User | `linkup_owner` (власник схеми) |
+| Password | `POSTGRES_PASSWORD` з `.env` |
 
-```bash
-python create_admin.py
+Готові запити для демонстрації — [`db/demo.sql`](db/demo.sql). Вебзастосунок підключається окремою роллю `linkup_app`, яка може лише читати й змінювати дані, але не схему.
+
+## Структура
+
+```
+db/            schema.sql (12 таблиць, тригер) · views.sql (4 VIEW) · seed.sql · demo.sql · app_role.sh
+app/           main.py · config.py · db.py · models.py · schemas.py · security.py
+app/routers/   auth · profile · people · activities · requests · friends · messages · notifications · admin · catalog
+app/static/    index.html · app.js · js/{api.js, core, components, pages} · css · vendor/leaflet
+tests/         pytest на PostgreSQL · tests/frontend (node --test)
+docs/          DATABASE · TRANSACTIONS · API · SECURITY · TESTING · REQUIREMENTS · DECISIONS
+manage.py      create-admin, reset-password
 ```
 
-Скрипт попросить email, ім’я і пароль від 12 символів. Відкрий `/admin` та увійди цим акаунтом. Якщо вказати email існуючого користувача, скрипт підвищить його роль і змінить пароль; старі токени буде відкликано.
+## Тести
 
-## Перевірка
-
-```bash
-pytest -q
+```sh
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
+LINKUP_TEST_SERVER="postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433" .venv/Scripts/python -m pytest -q tests
+node --test tests/frontend
 ```
 
-Тести перевіряють сторінки й статичні файли, заголовки безпеки, реєстрацію/вхід, профіль, пошук, створення активності, подачу та повторну подачу заявки, прийняття заявки, склад учасників, чат і заборону доступу до нього до підтвердження заявки, права автора, захист адмін-маршрутів і відкликання сесії.
+Тести створюють окрему базу `linkup_test` і не чіпають `linkup_study`. Докладніше — [docs/TESTING.md](docs/TESTING.md).
 
-## Структура та схема даних
+## Документація
 
-```text
-app/main.py       HTTP API та валідація бізнес-правил
-app/models.py     SQLAlchemy-моделі й зв'язки
-app/database.py   Підключення до SQLite або PostgreSQL
-app/static/       Демонстраційний інтерфейс
-migrations/       Історичний SQLite SQL і ревізії Alembic для PostgreSQL
-seed.py           Демо-категорії, інтереси й активності
-create_admin.py   Безпечне створення адміністратора
-tests/            API сценарії
-```
+- [Пояснення для студента](STUDENT_GUIDE.md) — що показати й що сказати на захисті.
+- [База даних](docs/DATABASE.md) — ER-діаграма, ключі, зв'язки, 3НФ, обмеження, індекси, представлення, тригер.
+- [Транзакції](docs/TRANSACTIONS.md) — атомарне прийняття останнього місця.
+- [API](docs/API.md) · [Безпека](docs/SECURITY.md) · [Тестування](docs/TESTING.md) · [Вимоги](docs/REQUIREMENTS.md) · [Рішення Р1–Р12](docs/DECISIONS.md)
 
-Основні сутності: **users**, **categories**, **interests**, **user_interests**, **activities**, **join_requests**, **conversations**, **messages**. Зв'язок користувачів з інтересами та заявок до активностей є багато-до-багатьох/асоціативним. Автор активності зберігається як `activities.host_id`; підтверджені заявки разом з автором визначають список учасників і доступ до її чату. Обмеження `UNIQUE(activity_id, user_id)` не дозволяє користувачу подати дубльовану заявку, а `CHECK` обмежує статуси, мінімальний розмір групи та довжину повідомлення.
-
-SQL-файли 001–003 описують наявну схему SQLite. Локальний сервер готує її під час запуску, а окремі CLI-команди готують SQLite перед виконанням. Для PostgreSQL версії схеми веде Alembic у `migrations/versions/`.
-
-## Основні маршрути API
-
-Повні параметри, тіла й приклади відповідей наведено в [контрактах API](docs/API_CONTRACTS.md).
-
-| Метод | Шлях | Призначення |
-|---|---|---|
-| POST | `/api/auth/register`, `/api/auth/login` | Реєстрація та вхід |
-| GET/PUT | `/api/me` | Поточний профіль та його зміна |
-| GET | `/api/users/{id}` | Публічна частина профілю |
-| GET | `/api/categories`, `/api/interests` | Довідники |
-| GET/POST | `/api/activities` | Фільтрований список / створення |
-| GET/PUT/DELETE | `/api/activities/{id}` | Деталі та CRUD автора |
-| POST | `/api/activities/{id}/requests` | Подати заявку |
-| PATCH | `/api/requests/{id}` | Прийняти або відхилити заявку |
-| GET | `/api/my/activities` | Активності автора із заявками |
-| GET | `/api/chats` | Чати, доступні поточному користувачу |
-| GET/POST | `/api/chats/{id}/messages` | Переглянути й надіслати повідомлення (лише організатору та підтвердженим учасникам) |
-
-Захищені запити приймають `Authorization: Bearer <token>`. Паролі зберігаються як Argon2id-хеші (старі PBKDF2 оновлюються після входу), email підтверджується одноразовим посиланням, сесії закінчуються за 12 годин і відкликаються при виході. Секрет підпису генерується локально у `.linkup_secret` з правами доступу лише для власника; можна задати окремий `LINKUP_SECRET`. Є обмеження частоти входу/реєстрації та базові CSP, frame, referrer і content-type заголовки. Поля `role` і `token_version` додаються до старої SQLite-бази під час її підготовки. Чат доступний лише для власника активності та користувачів зі статусом заявки `accepted`; повідомлення обмежені 2,000 символами й виводяться з HTML-екрануванням у браузері.
-
-Це навчальний локальний застосунок. Перед відкриттям в інтернет додай HTTPS, зовнішнє сховище сесій/rate limits, резервне копіювання та окремий security review; локальна SQLite й обмежувач запитів у пам’яті процесу не призначені для масштабованого production.
+Повна версія з анкетою, відгуками, скаргами й груповими чатами збережена в тегах `v0.9.0-functional` і `v0.9.1-urban-design`.
