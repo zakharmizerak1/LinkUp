@@ -19,7 +19,7 @@
 - Git чистий, секретів і реальних персональних даних у diff від `v0.9.1-urban-design` не знайдено; `.env`, `.env.study`, `.playwright-mcp/` ігноруються.
 - Відтворюваність: `docker compose config` і збірка образу успішні; `schema.sql` + `views.sql` + `seed.sql` розгортаються з нуля в тимчасовій схемі (12 таблиць, 4 представлення, 8 демо-людей) з відкатом транзакції. Робочі бази й томи не перестворювались.
 - Стек `linkup-claude` не змінювався: томи `linkup-claude_pgdata` (29.11.2026) і `linkup-claude_media` (03.12.2026) на місці, контейнери зупинені.
-- Резервна копія 44 скриншотів: `D:\Projects\LinkUp-ArtDirectionackups1.0.0-academic-rc1-screenshots` (+ `.tar.gz`, контрольні суми `SHA256SUMS.txt`).
+- Резервна копія 44 скриншотів: `D:\Projects\LinkUp-ArtDirection\backups\v1.0.0-academic-rc1-screenshots` (+ `.tar.gz`, контрольні суми `SHA256SUMS.txt`).
 
 ## Наступні етапи
 
