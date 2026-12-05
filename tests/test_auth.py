@@ -1,5 +1,8 @@
 """Реєстрація, вхід, сесії, CSRF і обмеження спроб входу."""
 
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 from .conftest import DEMO_PASSWORD, login, new_client, register, sql
 
 
@@ -31,7 +34,19 @@ def test_session_token_is_stored_only_as_hash():
 def test_duplicate_email_is_rejected():
     first = register()
     response = new_client().post("/api/auth/register", json={
-        "email": first.email, "password": "another-pass-1", "name": "Двійник", "birth_date": "2001-01-01"})
+        "email": first.email, "password": "another-pass-1", "name": "Двійник", "birth_date": "2001-01-01",
+        "district_id": 1})
+    assert response.status_code == 409
+
+
+def test_register_requires_district():
+    """FR-01: без району реєстрація не проходить; невідомий район відхиляє зовнішній ключ."""
+    data = {"email": "nodistrict@test.linkup", "password": "correct-horse-1", "name": "Без району",
+            "birth_date": "2001-01-01"}
+    response = new_client().post("/api/auth/register", json=data)
+    assert response.status_code == 422
+    assert "district_id" in response.json()["fields"]
+    response = new_client().post("/api/auth/register", json={**data, "district_id": 999})
     assert response.status_code == 409
 
 
@@ -40,7 +55,7 @@ def test_register_validates_age_and_password():
         "email": "kid@test.linkup", "password": "short", "name": "Д", "birth_date": "2020-01-01"})
     assert response.status_code == 422
     fields = response.json()["fields"]
-    assert {"password", "name", "birth_date"} <= fields.keys()
+    assert {"password", "name", "birth_date", "district_id"} <= fields.keys()
 
 
 def test_guest_session_is_empty_not_error(guest):
@@ -57,6 +72,25 @@ def test_wrong_password_and_rate_limit():
     # Шоста спроба блокується навіть з правильним паролем.
     response = stranger.post("/api/auth/login", json={"email": client.email, "password": "correct-horse-1"})
     assert response.status_code == 429
+
+
+def test_parallel_wrong_logins_respect_the_limit():
+    """FR-02: десять одночасних спроб з неправильним паролем — не більше 5 перевірок пароля.
+
+    Без advisory-блокування всі потоки встигали б порахувати «0 невдач» і кожен отримав би 401.
+    """
+    client = register()
+    barrier = threading.Barrier(10)
+
+    def attempt(_):
+        stranger = new_client()
+        barrier.wait()  # усі потоки стартують одночасно
+        return stranger.post("/api/auth/login", json={"email": client.email, "password": "wrong-pass-1"}).status_code
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        codes = list(pool.map(attempt, range(10)))
+    assert codes.count(401) == 5
+    assert codes.count(429) == 5
 
 
 def test_unknown_email_gives_same_error():

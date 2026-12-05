@@ -1,6 +1,8 @@
 """Підключення до PostgreSQL через SQLAlchemy."""
 
-from sqlalchemy import create_engine
+from datetime import datetime
+
+from sqlalchemy import DateTime, create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import DATABASE_URL
@@ -13,7 +15,8 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 
 class Base(DeclarativeBase):
-    pass
+    # У схемі всі моменти часу мають тип timestamptz, тому datetime у моделях — з часовим поясом.
+    type_annotation_map = {datetime: DateTime(timezone=True)}
 
 
 def get_db():

@@ -20,9 +20,14 @@ router = APIRouter(prefix="/api", tags=["Активності"])
 
 
 def activity_query():
-    """Активність + ім'я організатора + вільні місця (представлення) + центр району."""
+    """Активність + ім'я організатора + вільні місця (представлення) + центр району.
+
+    Кожен рядок результату має іменовані поля: row.Activity, row.host_name, row.free_places,
+    row.center_lat, row.center_lon.
+    """
     return (
-        select(Activity, User.name, activity_capacity.c.free_places, District.center_lat, District.center_lon)
+        select(Activity, User.name.label("host_name"), activity_capacity.c.free_places,
+               District.center_lat, District.center_lon)
         .join(User, User.id == Activity.host_id)
         .join(activity_capacity, activity_capacity.c.activity_id == Activity.id)
         .join(District, District.id == Activity.district_id)
@@ -47,8 +52,8 @@ def viewer_role(activity: Activity, viewer: User | None, request_status: str | N
 
 
 def card(row, role: str | None) -> dict:
-    """Коротка картка активності для списків."""
-    activity, host_name, free_places, center_lat, center_lon = row
+    """Коротка картка активності для списків. row — рядок з activity_query()."""
+    activity = row.Activity
     exact = role in ("host", "accepted") and activity.latitude is not None
     return {
         "id": activity.id,
@@ -57,13 +62,13 @@ def card(row, role: str | None) -> dict:
         "district_id": activity.district_id,
         "starts_at": activity.starts_at.isoformat(),
         "max_participants": activity.max_participants,
-        "free_places": free_places,
+        "free_places": row.free_places,
         "status": activity.status,
-        "host": {"id": activity.host_id, "name": host_name},
+        "host": {"id": activity.host_id, "name": row.host_name},
         "my_role": role,
         "point": {
-            "lat": float(activity.latitude if exact else center_lat),
-            "lon": float(activity.longitude if exact else center_lon),
+            "lat": float(activity.latitude if exact else row.center_lat),
+            "lon": float(activity.longitude if exact else row.center_lon),
             "exact": exact,
         },
     }
@@ -99,8 +104,8 @@ def search_activities(
     rows = db.execute(query.order_by(Activity.starts_at, Activity.id).offset(offset).limit(limit + 1)).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    statuses = my_statuses(db, viewer, [row[0].id for row in rows])
-    items = [card(row, viewer_role(row[0], viewer, statuses.get(row[0].id))) for row in rows]
+    statuses = my_statuses(db, viewer, [row.Activity.id for row in rows])
+    items = [card(row, viewer_role(row.Activity, viewer, statuses.get(row.Activity.id))) for row in rows]
     return {"items": items, "has_more": has_more}
 
 
@@ -109,7 +114,7 @@ def read_activity(activity_id: int, viewer: User | None = Depends(optional_user)
     row = db.execute(activity_query().where(Activity.id == activity_id)).first()
     if row is None:
         raise HTTPException(404, "Активність не знайдено")
-    activity = row[0]
+    activity = row.Activity
     my_request = None
     if viewer is not None:
         my_request = db.scalar(select(JoinRequest).where(
@@ -176,9 +181,12 @@ def own_activity(db: Session, activity_id: int, user: User) -> Activity:
     return activity
 
 
-def accepted_count(db: Session, activity_id: int) -> int:
-    return db.scalar(select(func.count()).select_from(JoinRequest).where(
-        JoinRequest.activity_id == activity_id, JoinRequest.status == "accepted"))
+def capacity(db: Session, activity_id: int):
+    """Рядок представлення v_activity_capacity: row.accepted_count і row.free_places.
+
+    Місця рахує лише представлення, щоб формула «максимум − 1 − прийняті» була в одному місці.
+    """
+    return db.execute(select(activity_capacity).where(activity_capacity.c.activity_id == activity_id)).one()
 
 
 @router.put("/activities/{activity_id}")
@@ -187,7 +195,7 @@ def update_activity(activity_id: int, data: ActivityIn, user: User = Depends(cur
     activity = own_activity(db, activity_id, user)
     if activity.status != "open":
         raise HTTPException(409, "Завершену активність змінювати не можна")
-    if data.max_participants - 1 < accepted_count(db, activity_id):
+    if data.max_participants - 1 < capacity(db, activity_id).accepted_count:
         raise HTTPException(409, "Учасників уже більше, ніж нове обмеження")
     fill(activity, data)
     save(db)
@@ -222,12 +230,12 @@ def my_activities(user: User = Depends(current_user), db: Session = Depends(get_
     hosting = db.execute(activity_query().where(Activity.host_id == user.id)
                          .order_by(Activity.starts_at.desc())).all()
     joined = db.execute(
-        activity_query().add_columns(JoinRequest.status)
+        activity_query().add_columns(JoinRequest.status.label("my_status"))
         .join(JoinRequest, JoinRequest.activity_id == Activity.id)
         .where(JoinRequest.user_id == user.id, JoinRequest.status.in_(("pending", "accepted")))
         .order_by(Activity.starts_at.desc())
     ).all()
     return {
         "hosting": [card(row, "host") for row in hosting],
-        "joined": [card(row[:5], row[5]) for row in joined],
+        "joined": [card(row, row.my_status) for row in joined],
     }

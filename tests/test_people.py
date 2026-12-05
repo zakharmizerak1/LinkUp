@@ -2,7 +2,11 @@
 
 import io
 
+import pytest
 from PIL import Image
+from sqlalchemy.orm import Session
+
+from app import config
 
 from .conftest import login, register, sql
 
@@ -87,6 +91,29 @@ def test_avatar_rejects_non_images_and_large_files():
     assert fake.status_code == 422
     huge = client.post("/api/me/avatar", content=b"0" * (5 * 1024 * 1024 + 1))
     assert huge.status_code == 413
+
+
+def test_avatar_dimensions_are_checked_before_decoding():
+    """4100 × 4100 = 16,8 млн пікселів > ліміту 4000 × 4000. Файл PNG при цьому маленький."""
+    client = register()
+    media_before = set(config.MEDIA_DIR.glob("*.webp")) if config.MEDIA_DIR.exists() else set()
+    response = client.post("/api/me/avatar", content=png_bytes((4100, 4100)), headers={"Content-Type": "image/png"})
+    assert response.status_code == 422
+    assert "4000" in response.json()["detail"]
+    assert set(config.MEDIA_DIR.glob("*.webp")) == media_before  # файл не з'явився
+
+
+def test_avatar_file_is_removed_when_transaction_fails(monkeypatch):
+    client = register()
+    media_before = set(config.MEDIA_DIR.glob("*.webp")) if config.MEDIA_DIR.exists() else set()
+
+    def broken_commit(self):
+        raise RuntimeError("БД недоступна")
+
+    monkeypatch.setattr(Session, "commit", broken_commit)
+    with pytest.raises(RuntimeError):
+        client.post("/api/me/avatar", content=png_bytes(), headers={"Content-Type": "image/png"})
+    assert set(config.MEDIA_DIR.glob("*.webp")) == media_before
 
 
 def test_avatar_requires_login(guest):

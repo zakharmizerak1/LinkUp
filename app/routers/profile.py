@@ -79,13 +79,31 @@ def change_password(data: PasswordIn, response: Response,
     db.commit()
 
 
+async def read_limited(request: Request, limit: int) -> bytes:
+    """Читає тіло запиту частинами й зупиняється, щойно розмір перевищив limit.
+
+    Так сервер не тримає в пам'яті файл довільного розміру, навіть якщо клієнт
+    не надіслав або підробив заголовок Content-Length.
+    """
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(413, "Файл більший за 5 МБ")
+    return bytes(data)
+
+
 def save_avatar_file(data: bytes) -> str:
     """Перевіряє зображення, зменшує його і зберігає як WebP. Повертає ім'я файлу."""
     try:
+        # open() читає лише заголовок файлу: формат і розміри відомі ще до декодування пікселів.
         image = Image.open(io.BytesIO(data))
         if image.format not in ("JPEG", "PNG", "WEBP"):
             raise HTTPException(422, "Підтримуються лише JPEG, PNG і WebP")
-        image.load()
+        width, height = image.size
+        if width * height > config.AVATAR_MAX_PIXELS:
+            raise HTTPException(422, "Зображення завелике: щонайбільше 4000 × 4000 пікселів")
+        image.load()  # повне декодування — лише після перевірок
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         raise HTTPException(422, "Файл не є коректним зображенням")
     # Перекодування прибирає метадані (EXIF з GPS) і будь-який вбудований вміст.
@@ -104,14 +122,19 @@ def delete_avatar_file(name: str | None) -> None:
 
 @router.post("/avatar")
 async def upload_avatar(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    data = await request.body()
+    data = await read_limited(request, config.AVATAR_MAX_BYTES)
     if not data:
         raise HTTPException(422, "Обери файл зображення")
-    if len(data) > config.AVATAR_MAX_BYTES:
-        raise HTTPException(413, "Файл більший за 5 МБ")
     old_file = user.avatar_file
-    user.avatar_file = save_avatar_file(data)
-    db.commit()
+    new_file = save_avatar_file(data)
+    user.avatar_file = new_file
+    try:
+        db.commit()
+    except Exception:
+        # Транзакція не вдалася: новий файл нікому не належить, тож прибираємо його.
+        db.rollback()
+        delete_avatar_file(new_file)
+        raise
     delete_avatar_file(old_file)
     return private_profile(db, user)
 

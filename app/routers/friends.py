@@ -4,7 +4,7 @@
 """
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -38,6 +38,13 @@ def friendship_status(db: Session, me: int, other: int) -> str:
 
 def are_friends(db: Session, a: int, b: int) -> bool:
     return friendship_status(db, a, b) == "friends"
+
+
+def friend_ids(db: Session, me: int) -> set[int]:
+    """id усіх моїх друзів одним запитом."""
+    rows = db.execute(select(Friendship.user_low_id, Friendship.user_high_id).where(
+        Friendship.status == "accepted", or_(Friendship.user_low_id == me, Friendship.user_high_id == me)))
+    return {high if low == me else low for low, high in rows}
 
 
 def short_card(user: User) -> dict:
@@ -91,10 +98,18 @@ def send_request(data: FriendIn, me: User = Depends(current_user), db: Session =
 
 @router.post("/{user_id}/accept")
 def accept_request(user_id: int, me: User = Depends(current_user), db: Session = Depends(get_db)):
-    friendship = find_friendship(db, me.id, user_id)
-    if friendship is None or friendship.status != "pending" or friendship.requested_by == me.id:
+    # Умовне атомарне оновлення: рядок зміниться, лише якщо запит досі чекає і його надіслала
+    # інша людина. Якщо два запити «Прийняти» прийдуть одночасно, другий UPDATE дочекається
+    # першого, побачить status = 'accepted' і не змінить жодного рядка — сповіщення не задвоїться.
+    low, high = pair(me.id, user_id)
+    accepted = db.execute(
+        update(Friendship)
+        .where(Friendship.user_low_id == low, Friendship.user_high_id == high,
+               Friendship.status == "pending", Friendship.requested_by != me.id)
+        .values(status="accepted")
+    )
+    if accepted.rowcount == 0:
         raise HTTPException(404, "Запиту в друзі немає")
-    friendship.status = "accepted"
     db.add(Notification(user_id=user_id, kind="friend_accepted", actor_id=me.id))
     db.commit()
     return {"status": "friends"}

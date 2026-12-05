@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import User
 from ..schemas import LoginIn, RegisterIn
-from ..security import (DUMMY_HASH, clear_failures, end_session, find_session, hash_password, login_key,
-                        record_failure, start_session, too_many_failures, verify_password)
+from ..security import (DUMMY_HASH, clear_failures, end_session, find_session, hash_password, lock_login_key,
+                        login_key, record_failure, start_session, too_many_failures, verify_password)
 from .profile import private_profile
 
 router = APIRouter(prefix="/api/auth", tags=["Вхід"])
@@ -49,6 +49,7 @@ def register(data: RegisterIn, response: Response, db: Session = Depends(get_db)
 def login(data: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     email = data.email.lower()
     key = login_key(email, request)
+    lock_login_key(db, key)  # спроби з тим самим email + IP — по черзі (див. security.py)
     if too_many_failures(db, key):
         raise HTTPException(429, "Забагато спроб входу. Спробуй через 15 хвилин.")
 

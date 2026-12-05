@@ -119,3 +119,26 @@ def test_row_lock_blocks_second_transaction():
         second.rollback()
         # Після завершення першої транзакції рядок вільний.
         second.execute("SELECT id FROM activities WHERE id = 1 FOR UPDATE NOWAIT")
+
+
+@pytest.mark.parametrize("query", [
+    "CREATE TABLE hack (id int)",                       # схему змінює лише власник
+    "DELETE FROM districts WHERE id = 6",               # райони лише для читання
+    "DELETE FROM users WHERE id = 8",                   # користувачів не видаляють, а блокують
+    "DELETE FROM join_requests WHERE id = 1",           # заявку скасовують статусом
+    "UPDATE sessions SET expires_at = now()",           # сесії не змінюються
+])
+def test_app_role_has_only_needed_privileges(query):
+    """db/grants.sql: роль linkup_app не може того, що застосунку не потрібно."""
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
+            conn.execute("SET ROLE linkup_app")
+            conn.execute(query)
+
+
+def test_app_role_reads_views_but_cannot_write_them():
+    grants = sql("SELECT table_name, string_agg(privilege_type, ',' ORDER BY privilege_type) "
+                 "FROM information_schema.role_table_grants "
+                 "WHERE grantee = 'linkup_app' AND table_name LIKE 'v%%' GROUP BY table_name")
+    assert sorted(grants) == [("v_activity_capacity", "SELECT"), ("v_admin_stats", "SELECT"),
+                              ("v_interest_counts", "SELECT"), ("v_user_match", "SELECT")]

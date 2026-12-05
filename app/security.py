@@ -132,6 +132,17 @@ def login_key(email: str, request: Request) -> str:
     return sha256(f"{email}|{ip}")
 
 
+def lock_login_key(db: Session, key: str) -> None:
+    """Транзакційне advisory-блокування для пари email + IP.
+
+    Без нього десять одночасних запитів могли б усі порахувати «4 невдачі» до того, як хтось
+    із них запише п'яту, і кожен отримав би ще одну спробу. З блокуванням запити з тим самим
+    ключем виконуються по черзі: перевірка ліміту і запис невдачі стають однією атомарною дією.
+    Блокування знімається автоматично під час COMMIT або ROLLBACK.
+    """
+    db.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
+
+
 def too_many_failures(db: Session, key: str) -> bool:
     since = now() - config.LOGIN_WINDOW
     failures = db.scalar(select(func.count()).select_from(LoginAttempt).where(

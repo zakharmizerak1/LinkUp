@@ -1,13 +1,14 @@
 """Моделі SQLAlchemy. Кожен клас відповідає таблиці з db/schema.sql.
 
-Схему створює SQL-скрипт, а не SQLAlchemy: моделі лише описують наявні таблиці,
-щоб писати запити мовою Python з автоматичними параметрами (захист від SQL-ін'єкцій).
+Єдине джерело структури БД — SQL-файли в db/. Тут немає create_all(): моделі лише називають
+наявні стовпці, щоб писати запити мовою Python з автоматичними параметрами (захист від SQL-ін'єкцій).
+Довжини рядків, CHECK і правила ON DELETE описано лише в SQL і тут не повторюються.
 """
 
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Column, ForeignKey, Integer, Table
+from sqlalchemy import BigInteger, Column, ForeignKey, Integer, Table
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -132,12 +133,13 @@ class LoginAttempt(Base):
 
 
 # Представлення з db/views.sql. Описуємо лише потрібні стовпці; змінювати їх не можна.
+# count(*) у PostgreSQL повертає bigint, тому лічильники мають тип BigInteger.
 activity_capacity = Table(
     "v_activity_capacity",
     Base.metadata,
     Column("activity_id", Integer, primary_key=True),
-    Column("accepted_count", Integer),
-    Column("free_places", Integer),
+    Column("accepted_count", BigInteger),
+    Column("free_places", BigInteger),
 )
 
 user_match = Table(
@@ -145,6 +147,6 @@ user_match = Table(
     Base.metadata,
     Column("viewer_id", Integer, primary_key=True),
     Column("other_id", Integer, primary_key=True),
-    Column("shared_count", Integer),
-    Column("match_percent", Integer),
+    Column("shared_count", BigInteger),
+    Column("match_percent", Integer),  # у views.sql явно приведено до integer
 )

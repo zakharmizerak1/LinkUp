@@ -20,6 +20,7 @@ services:
       - ./db/views.sql:/docker-entrypoint-initdb.d/02_views.sql:ro
       - ./db/seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
       - ./db/app_role.sh:/docker-entrypoint-initdb.d/04_app_role.sh:ro
+      - ./db/grants.sql:/docker-entrypoint-initdb.d/05_grants.sql:ro
     ports:
       # Для DBeaver і тестів. Доступно лише з цього комп'ютера.
       - "127.0.0.1:${LINKUP_DB_PORT:-5433}:5432"

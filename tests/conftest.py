@@ -1,8 +1,11 @@
 """Спільні налаштування тестів.
 
 Тести працюють з окремою базою linkup_test у тому самому контейнері PostgreSQL.
-Перед запуском тестів базу створюють заново з db/schema.sql, db/views.sql і db/seed.sql,
-тож навчальна база linkup_study не змінюється.
+Перед запуском тестів базу створюють заново з db/schema.sql, db/views.sql, db/seed.sql
+і db/grants.sql, тож навчальна база linkup_study не змінюється.
+
+Застосунок у тестах працює під роллю linkup_app з правами з db/grants.sql — так само,
+як на сайті. Тому тест упаде, якщо якоїсь потрібної привілеї не вистачає.
 
 Потрібна змінна середовища з адресою сервера PostgreSQL і паролем власника, напр.:
     LINKUP_TEST_SERVER=postgresql://linkup_owner:ПАРОЛЬ@127.0.0.1:5433
@@ -27,14 +30,19 @@ def create_test_database() -> None:
     with psycopg.connect(f"{SERVER}/postgres", autocommit=True) as conn:
         conn.execute("DROP DATABASE IF EXISTS linkup_test WITH (FORCE)")
         conn.execute("CREATE DATABASE linkup_test")
+        # Роль спільна для всього сервера. Якщо її ще немає (чистий сервер), створюємо без входу за паролем.
+        if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'linkup_app'").fetchone() is None:
+            conn.execute("CREATE ROLE linkup_app NOLOGIN")
     with psycopg.connect(TEST_DB_URL, autocommit=True) as conn:
-        for name in ("schema.sql", "views.sql", "seed.sql"):
+        for name in ("schema.sql", "views.sql", "seed.sql", "grants.sql"):
             conn.execute((ROOT / "db" / name).read_text(encoding="utf-8"))
 
 
 create_test_database()
-# Застосунок підключається до тестової бази. Змінні задаємо до імпорту app.
-os.environ["DATABASE_URL"] = TEST_DB_URL.replace("postgresql://", "postgresql+psycopg://")
+# Застосунок підключається до тестової бази як власник, але одразу перемикається на роль linkup_app
+# (параметр role). Змінні задаємо до імпорту app.
+APP_DB_URL = TEST_DB_URL.replace("postgresql://", "postgresql+psycopg://") + "?options=-c%20role%3Dlinkup_app"
+os.environ["DATABASE_URL"] = APP_DB_URL
 os.environ["LINKUP_MEDIA_DIR"] = str(ROOT / ".pytest_cache" / "media")
 
 from fastapi.testclient import TestClient  # noqa: E402

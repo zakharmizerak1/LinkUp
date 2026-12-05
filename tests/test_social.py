@@ -1,6 +1,11 @@
 """Друзі, особисті повідомлення, сповіщення й адмінпанель."""
 
-from .conftest import make_admin, register, sql
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import psycopg
+
+from .conftest import TEST_DB_URL, make_admin, register, sql
 
 
 def befriend(a, b):
@@ -31,9 +36,56 @@ def test_messages_only_between_friends():
     assert b.get("/api/notifications/unread").json()["messages"] == 1
     dialog = b.get(f"/api/messages/{a.user['id']}").json()
     assert [m["body"] for m in dialog["messages"]] == ["Привіт"]
-    assert b.get("/api/notifications/unread").json()["messages"] == 0  # прочитано
+    assert b.get("/api/notifications/unread").json()["messages"] == 1  # GET нічого не змінює
+    last_id = dialog["messages"][-1]["id"]
+    assert b.post(f"/api/messages/{a.user['id']}/read", json={"up_to_id": last_id}).status_code == 204
+    assert b.get("/api/notifications/unread").json()["messages"] == 0
     dialogs = b.get("/api/messages").json()
     assert dialogs[0]["user"]["id"] == a.user["id"] and dialogs[0]["can_write"] is True
+
+
+def test_read_marker_covers_only_seen_messages():
+    """FR-13: повідомлення, що прийшло після завантаження діалогу, лишається непрочитаним."""
+    a, b = register(), register()
+    befriend(a, b)
+    first = a.post(f"/api/messages/{b.user['id']}", json={"body": "Перше"}).json()["id"]
+    a.post(f"/api/messages/{b.user['id']}", json={"body": "Друге"})  # b його ще не бачив
+    b.post(f"/api/messages/{a.user['id']}/read", json={"up_to_id": first})
+    assert b.get("/api/notifications/unread").json()["messages"] == 1
+    # Власні вихідні повідомлення не стають «прочитаними» від мого ж POST.
+    a.post(f"/api/messages/{b.user['id']}/read", json={"up_to_id": first + 10})
+    assert sql("SELECT count(*) FROM messages WHERE sender_id = %s AND read_at IS NOT NULL", a.user["id"])[0][0] == 1
+
+
+def test_mark_read_needs_csrf_token():
+    a, b = register(), register()
+    befriend(a, b)
+    a.post(f"/api/messages/{b.user['id']}", json={"body": "Привіт"})
+    del b.headers["X-CSRF-Token"]
+    assert b.post(f"/api/messages/{a.user['id']}/read", json={"up_to_id": 1}).status_code == 403
+
+
+def test_parallel_friend_accept_creates_one_notification():
+    """Два одночасні «Прийняти» з різних вкладок: дружба одна, сповіщення одне.
+
+    Окрема транзакція тримає блокування рядка дружби, поки обидва запити не дійдуть до UPDATE.
+    Після ROLLBACK перший запит приймає дружбу, а другий бачить status = 'accepted' і отримує 404.
+    """
+    a, b = register(), register()
+    a.post("/api/friends", json={"user_id": b.user["id"]})
+    low, high = sorted((a.user["id"], b.user["id"]))
+    accept = lambda: b.post(f"/api/friends/{a.user['id']}/accept").status_code  # noqa: E731
+
+    with psycopg.connect(TEST_DB_URL) as conn:
+        conn.execute("SELECT 1 FROM friendships WHERE user_low_id = %s AND user_high_id = %s FOR UPDATE", (low, high))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(accept) for _ in range(2)]
+            time.sleep(1)  # обидва запити вже чекають на блокування
+            conn.rollback()
+            codes = sorted(f.result() for f in futures)
+    assert codes == [200, 404]
+    rows = sql("SELECT count(*) FROM notifications WHERE user_id = %s AND kind = 'friend_accepted'", a.user["id"])
+    assert rows[0][0] == 1
 
 
 def test_dialog_is_private():

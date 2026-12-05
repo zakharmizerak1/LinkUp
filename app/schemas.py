@@ -40,6 +40,9 @@ class ProfileFields(Form):
 class RegisterIn(ProfileFields):
     email: str = Field(max_length=254, pattern=EMAIL_PATTERN)
     password: str = Field(min_length=8, max_length=128)
+    # FR-01: під час реєстрації район обов'язковий. У БД стовпець nullable, бо район можна
+    # видалити (ON DELETE SET NULL), а в профілі його можна не вказувати.
+    district_id: int
 
 
 class LoginIn(Form):
@@ -92,6 +95,11 @@ class FriendIn(Form):
 
 class MessageIn(Form):
     body: str = Field(min_length=1, max_length=2000)
+
+
+class ReadUpToIn(Form):
+    # id останнього вхідного повідомлення, яке користувач справді побачив на екрані.
+    up_to_id: int = Field(ge=1)
 
 
 class CatalogIn(Form):

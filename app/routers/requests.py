@@ -12,7 +12,7 @@ from ..db import get_db
 from ..models import Activity, JoinRequest, User
 from ..schemas import DecisionIn, JoinIn, age
 from ..security import current_user, now
-from .activities import accepted_count
+from .activities import capacity
 
 router = APIRouter(prefix="/api", tags=["Заявки"])
 
@@ -35,8 +35,8 @@ def require_open(activity: Activity) -> None:
 
 
 def has_free_place(db: Session, activity: Activity) -> bool:
-    # Організатор займає одне місце.
-    return accepted_count(db, activity.id) < activity.max_participants - 1
+    # Рахуємо вже після lock_activity, тому інша транзакція не змінить результат до нашого COMMIT.
+    return capacity(db, activity.id).free_places > 0
 
 
 @router.post("/activities/{activity_id}/requests", status_code=201)
