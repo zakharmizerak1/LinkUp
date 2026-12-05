@@ -71,9 +71,11 @@ async def security_middleware(request: Request, call_next):
         if body_too_large(request):
             return JSONResponse({"detail": "Запит завеликий"}, status_code=413)
         ip = client_ip(request)
-        if over_limit(ip, "write", config.WRITE_REQUESTS_PER_MINUTE, 60) or (
-            request.url.path == "/api/auth/register" and over_limit(ip, "register", config.REGISTRATIONS_PER_HOUR, 3600)
-        ):
+        registering = request.url.path == "/api/auth/register"
+        if over_limit(ip, "write", config.WRITE_REQUESTS_PER_MINUTE, 60) or (registering and (
+            over_limit(ip, "register", config.REGISTRATIONS_PER_HOUR, 3600)
+            or over_limit("*", "register", config.REGISTRATIONS_PER_HOUR_TOTAL, 3600)
+        )):
             return JSONResponse({"detail": "Забагато запитів. Спробуй трохи пізніше."}, status_code=429)
 
     response = await call_next(request)

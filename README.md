@@ -99,7 +99,7 @@ LINKUP_TEST_SERVER="postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433
 node --test tests/frontend
 ```
 
-95 тестів pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — [docs/TESTING.md](docs/TESTING.md).
+96 тестів pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — [docs/TESTING.md](docs/TESTING.md).
 
 ## Документація
 

@@ -36,7 +36,8 @@ PUBLIC_ORIGIN = os.environ.get("LINKUP_PUBLIC_ORIGIN", "").rstrip("/")
 # Дозволені імена хоста через кому. «*» — будь-яке (лише для локального запуску).
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get("LINKUP_ALLOWED_HOSTS", "*").split(",") if h.strip()]
 
-# 1 — застосунок працює за reverse proxy хостингу: IP клієнта береться з X-Forwarded-For.
+# 1 — застосунок працює за reverse proxy хостингу: IP клієнта береться з X-Real-IP / X-Forwarded-For.
+# Вмикати лише тоді, коли проксі сам задає ці заголовки (перевірка — docs/DEPLOYMENT.md, крок 8).
 # Локально 0: заголовок може підробити будь-хто.
 TRUST_PROXY = os.environ.get("LINKUP_TRUST_PROXY", "0") == "1"
 
@@ -54,3 +55,5 @@ MAX_UPLOAD_BYTES = AVATAR_MAX_BYTES + 64 * 1024
 # і реєстрацій з однієї IP-адреси за годину.
 WRITE_REQUESTS_PER_MINUTE = int(os.environ.get("LINKUP_WRITE_LIMIT", "60"))
 REGISTRATIONS_PER_HOUR = int(os.environ.get("LINKUP_REGISTER_LIMIT", "5"))
+# Загальна межа реєстрацій за годину з усіх адрес: діє, навіть якщо IP вдалося підробити.
+REGISTRATIONS_PER_HOUR_TOTAL = int(os.environ.get("LINKUP_REGISTER_LIMIT_TOTAL", "30"))

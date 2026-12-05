@@ -75,6 +75,16 @@ def test_registrations_are_rate_limited(monkeypatch):
     assert codes == [201, 201, 429]
 
 
+def test_total_registration_limit_holds_with_spoofed_ips(monkeypatch):
+    # Навіть якщо проксі пропустив підроблений X-Real-IP, загальна межа реєстрацій спрацює.
+    monkeypatch.setattr(config, "TRUST_PROXY", True)
+    monkeypatch.setattr(config, "REGISTRATIONS_PER_HOUR_TOTAL", 2)
+    client = new_client()
+    codes = [client.post("/api/auth/register", json={**NEW_USER, "email": f"spoof{n}@test.linkup"},
+                         headers={"X-Real-IP": f"192.0.2.{n}"}).status_code for n in range(3)]
+    assert codes == [201, 201, 429]
+
+
 def test_invite_code_controls_registration(monkeypatch):
     monkeypatch.setattr(config, "INVITE_CODE", "lviv-demo-code")
     client = new_client()

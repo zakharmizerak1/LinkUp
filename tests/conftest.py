@@ -47,6 +47,7 @@ os.environ["LINKUP_MEDIA_DIR"] = str(ROOT / ".pytest_cache" / "media")
 # Тести роблять сотні запитів з одного «IP»; власні ліміти частоти перевіряє test_deploy.py.
 os.environ["LINKUP_WRITE_LIMIT"] = "100000"
 os.environ["LINKUP_REGISTER_LIMIT"] = "100000"
+os.environ["LINKUP_REGISTER_LIMIT_TOTAL"] = "100000"
 
 from fastapi.testclient import TestClient  # noqa: E402
 

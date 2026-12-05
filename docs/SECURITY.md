@@ -18,10 +18,10 @@
 | Некоректні дані | Pydantic-схеми з межами довжини й значень + обмеження в БД (CHECK, FK, UNIQUE) | `schemas.py`, `db/schema.sql` |
 | Шкідливі файли | аватар: тіло запиту читається частинами й обривається після 5 МБ (413); розміри зображення (не більше 4000 × 4000) перевіряються за заголовком файлу ще до декодування пікселів; лише JPEG, PNG або WebP; Pillow перекодовує у WebP до 512×512 (метадані відкидаються); ім'я файлу випадкове; якщо транзакція не вдалася, новий файл видаляється | `profile.py` |
 | Clickjacking, MIME-sniffing | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` | `main.py` |
-| Робота за reverse proxy | адреса сайту для перевірки `Origin` задається явно (`LINKUP_PUBLIC_ORIGIN`); IP клієнта береться з `X-Real-IP` / останнього `X-Forwarded-For` лише при `LINKUP_TRUST_PROXY=1`, інакше ці заголовки ігноруються | `config.py`, `security.py` |
+| Робота за reverse proxy | адреса сайту для перевірки `Origin` задається явно (`LINKUP_PUBLIC_ORIGIN`); IP клієнта береться з `X-Real-IP` / останнього `X-Forwarded-For` лише при `LINKUP_TRUST_PROXY=1`, інакше ці заголовки ігноруються. Документація Railway не гарантує, що проксі замінює `X-Real-IP` від клієнта, тому після деплою це перевіряється ([DEPLOYMENT.md](DEPLOYMENT.md), розділ 4, крок 8), а ключові межі від IP не залежать | `config.py`, `security.py` |
 | Підміна заголовка Host | `TrustedHostMiddleware` зі списком `LINKUP_ALLOWED_HOSTS` (інший Host → 400) | `main.py` |
 | Перехоплення трафіку | на хостингу HTTPS від Railway, cookie `Secure` (`LINKUP_COOKIE_SECURE=1`) і заголовок `Strict-Transport-Security` | `config.py`, `main.py` |
-| Надмірні запити | з однієї IP-адреси — до 60 змін за хвилину й 5 реєстрацій за годину (429); тіло форми — до 64 КБ (413) | `main.py` |
+| Надмірні запити | з однієї IP-адреси — до 60 змін за хвилину й 5 реєстрацій за годину, для всього сайту — до 30 реєстрацій за годину (429); тіло форми — до 64 КБ (413) | `main.py` |
 | Неконтрольована реєстрація | на хостингу — лише з кодом запрошення (`LINKUP_INVITE_CODE`, порівняння `hmac.compare_digest`) | `auth.py` |
 | Розкриття внутрішніх помилок | будь-який необроблений виняток → `500 {"detail": "Сталася помилка на сервері…"}`; у журнал — тип помилки й адреса, без тіла запиту; заголовок `Server` прибрано | `main.py`, `Dockerfile` |
 | Службова документація API | `/docs`, `/redoc`, `/openapi.json` вимикаються `LINKUP_API_DOCS=0` | `main.py` |

@@ -26,7 +26,7 @@
 | `LINKUP_PUBLIC_ORIGIN` | `https://<домен>` (без `/` у кінці) | перевірка `Origin` для захисту від CSRF |
 | `LINKUP_ALLOWED_HOSTS` | `<домен>,healthcheck.railway.app` | довірені хости; другий — для healthcheck Railway |
 | `LINKUP_COOKIE_SECURE` | `1` | cookie лише через HTTPS (+ заголовок HSTS) |
-| `LINKUP_TRUST_PROXY` | `1` | IP клієнта з `X-Real-IP` проксі Railway (для лімітів) |
+| `LINKUP_TRUST_PROXY` | `1` (після перевірки з кроку 8 розділу 4) | IP клієнта з `X-Real-IP` проксі Railway — для лімітів за IP |
 | `LINKUP_API_DOCS` | `0` | вимикає `/docs` і `/openapi.json` |
 | `LINKUP_INVITE_CODE` | `<випадковий код>` | реєстрація лише з кодом запрошення |
 | `RAILWAY_RUN_UID` | `0` | Railway монтує том від root; `docker-entrypoint.sh` виправляє власника каталогу й одразу перемикається на користувача 10001 |
@@ -65,6 +65,20 @@ Railway підтримує файли `railway.json`/`railway.toml` (config as c
 5. Deploy. Pre-deploy виконає `init-db`: у журналі має бути рядок `init-db: схему, демо-дані, адміністратора й роль linkup_app створено`. Потім healthcheck `/api/health` має повернути 200.
 6. Видали `LINKUP_OWNER_DATABASE_URL`, `LINKUP_DEMO_PASSWORD`, `LINKUP_ADMIN_PASSWORD` і перезапусти. Без змінної власника `init-db` нічого не робить, а на вже створеній схемі виводить «схема вже існує» і не змінює даних.
 7. Перевір: `https://<домен>/api/health` → `{"status":"ok"}`; `https://<домен>/openapi.json` повертає сторінку сайту, а не JSON; реєстрація без коду → «Неправильний код запрошення»; вхід демо-людини з новим паролем; відповідь має заголовок `Strict-Transport-Security`, cookie — `Secure; HttpOnly; SameSite=lax`.
+8. **Перевірка довіри до `X-Real-IP`.** Документація Railway (Public Networking → Specs & Limits) лише називає `X-Real-IP` заголовком з IP клієнта, але не каже, чи проксі замінює значення, надіслане самим клієнтом. Тому перевір на розгорнутому сайті — шість невдалих входів одного email з різними підробленими адресами:
+
+   ```sh
+   for n in 1 2 3 4 5 6; do
+     curl -s -o /dev/null -w "%{http_code} " -X POST "https://<домен>/api/auth/login" \
+       -H "Origin: https://<домен>" -H "Content-Type: application/json" -H "X-Real-IP: 192.0.2.$n" \
+       -d '{"email":"check@example.test","password":"wrong-password"}'
+   done
+   ```
+
+   - `401 401 401 401 401 429` — Railway задає `X-Real-IP` сам, підробка не діє: залиш `LINKUP_TRUST_PROXY=1`.
+   - шість разів `401` — заголовок від клієнта проходить: встанови `LINKUP_TRUST_PROXY=0`. Тоді ліміти за IP стають спільними для всіх відвідувачів (суворіші, але не обхідні).
+
+   Незалежно від результату діють межі, які не залежать від IP: 20 невдалих входів на email за 15 хвилин і 30 реєстрацій на годину для всього сайту (до того ж реєстрація — лише з кодом запрошення).
 
 Повторні розгортання не очищають і не наповнюють БД удруге: ознака — наявність таблиці `users`.
 
@@ -120,5 +134,5 @@ psql "<рядок підключення нової БД>" -f db/grants.sql
 
 1. Акаунт Railway (вхід через GitHub). Платний тариф і картку — лише за власним рішенням.
 2. Дозволити Railway доступ лише до цього репозиторію (під час підключення GitHub Repo) **або** встановити Railway CLI і виконати `railway login`, `railway link`, `railway up` з локальної папки.
-3. Для деплою з GitHub гілка `release/public-demo` має бути на GitHub (push — окреме погодження).
+3. Для деплою з GitHub гілка `release/public-demo` має бути на GitHub.
 4. Згенерувати й зберегти в менеджері паролів значення з розділу 2.
