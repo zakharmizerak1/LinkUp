@@ -119,3 +119,26 @@ def test_internal_error_details_are_hidden(monkeypatch):
     assert response.status_code == 500
     assert response.json() == {"detail": "Сталася помилка на сервері. Спробуй ще раз."}
     assert "secret" not in response.text
+
+
+def test_hosting_refuses_unsafe_settings(monkeypatch):
+    # На Render (RENDER=true) застосунок не стартує з локальними налаштуваннями.
+    import pytest
+
+    monkeypatch.setenv("RENDER", "true")
+    with pytest.raises(RuntimeError, match="LINKUP_INVITE_CODE"):
+        config.check_public_config()
+    monkeypatch.setattr(config, "PUBLIC_ORIGIN", "https://linkup.example")
+    monkeypatch.setattr(config, "ALLOWED_HOSTS", ["linkup.example"])
+    monkeypatch.setattr(config, "COOKIE_SECURE", True)
+    monkeypatch.setattr(config, "INVITE_CODE", "code")
+    monkeypatch.setattr(config, "API_DOCS", False)
+    config.check_public_config()
+
+
+def test_database_url_from_hosting_gets_psycopg_driver():
+    from app.db import with_psycopg_driver
+
+    assert with_psycopg_driver("postgresql://u:p@dpg-x-a/linkup") == "postgresql+psycopg://u:p@dpg-x-a/linkup"
+    assert with_psycopg_driver("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert with_psycopg_driver("postgresql+psycopg://u:p@h/db") == "postgresql+psycopg://u:p@h/db"

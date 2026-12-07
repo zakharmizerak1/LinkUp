@@ -1,5 +1,13 @@
 # Історія змін LinkUp
 
+## Розгортання на Render (07.12.2026)
+
+- Хостинг — Render, тариф Free: Web Service з `Dockerfile` і PostgreSQL 17 у регіоні Frankfurt. [DEPLOYMENT.md](DEPLOYMENT.md)
+- `Dockerfile` запускає `manage.py init-db`, потім Uvicorn на `0.0.0.0:$PORT`; SQL-файли схеми входять в образ. Скрипт для PythonAnywhere видалено.
+- З `RENDER=true` застосунок не стартує без HTTPS-адреси, конкретного хоста, `Secure`-cookie, коду запрошення й з увімкненою документацією API.
+- Адреса бази з `postgresql://` автоматично отримує драйвер psycopg; `init-db` зрозуміло зупиняється, якщо користувач БД не може створити роль `linkup_app`.
+- На Render `LINKUP_TRUST_PROXY=0`: поведінку проксі щодо `X-Forwarded-For` не задокументовано.
+
 ## Розгортання на PythonAnywhere (07.12.2026)
 
 - Хостинг — PythonAnywhere (ASGI-сайт, Uvicorn на unix-сокеті): `deploy/pythonanywhere/start.sh`, секрети поза репозиторієм. [DEPLOYMENT.md](DEPLOYMENT.md)

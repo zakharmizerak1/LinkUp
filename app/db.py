@@ -5,7 +5,18 @@ from datetime import datetime
 from sqlalchemy import DateTime, create_engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from .config import DATABASE_URL
+from .config import DATABASE_URL as CONFIGURED_URL
+
+
+def with_psycopg_driver(url: str) -> str:
+    """Хостинг видає адресу у форматі postgresql://; SQLAlchemy потрібен драйвер psycopg."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+DATABASE_URL = with_psycopg_driver(CONFIGURED_URL)
 
 if not DATABASE_URL.startswith("postgresql"):
     raise RuntimeError("Задай DATABASE_URL для PostgreSQL, напр. postgresql+psycopg://user:password@host/db")

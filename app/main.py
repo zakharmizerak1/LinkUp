@@ -20,6 +20,8 @@ from .security import client_ip, same_origin
 
 log = logging.getLogger("linkup")
 
+config.check_public_config()
+
 STATIC_DIR = Path(__file__).parent / "static"
 
 # Content-Security-Policy: браузер виконує лише наші скрипти й завантажує картинки

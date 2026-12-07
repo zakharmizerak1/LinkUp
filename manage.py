@@ -93,7 +93,11 @@ def init_db() -> None:
         )
         role_exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'linkup_app'").fetchone()
         command = "ALTER ROLE linkup_app LOGIN PASSWORD {}" if role_exists else "CREATE ROLE linkup_app LOGIN PASSWORD {}"
-        conn.execute(sql.SQL(command).format(sql.Literal(app_password)))
+        try:
+            conn.execute(sql.SQL(command).format(sql.Literal(app_password)))
+        except psycopg.errors.InsufficientPrivilege:
+            # Виняток усередині with скасовує всю транзакцію: база лишається порожньою.
+            sys.exit("init-db: користувач БД не може створювати ролі (немає права CREATEROLE). Нічого не змінено.")
         conn.execute((db_dir / "grants.sql").read_text(encoding="utf-8"))
     print("init-db: схему, демо-дані, адміністратора й роль linkup_app створено")
 

@@ -132,10 +132,10 @@ def same_origin(request: Request) -> bool:
 def client_ip(request: Request) -> str:
     """IP-адреса клієнта для обмежень частоти.
 
-    За проксі хостингу застосунок бачить адресу самого проксі. Проксі PythonAnywhere дописує
-    адресу, з якої отримав запит, останньою в X-Forwarded-For; ліві значення та X-Real-IP
-    міг надіслати сам клієнт, тому їм не довіряємо. Без проксі (LINKUP_TRUST_PROXY=0)
-    заголовки ігноруються.
+    За проксі хостингу застосунок бачить адресу самого проксі. Якщо проксі гарантовано дописує
+    адресу клієнта останньою в X-Forwarded-For (LINKUP_TRUST_PROXY=1), беремо лише її: ліві
+    значення та X-Real-IP міг надіслати сам клієнт. При LINKUP_TRUST_PROXY=0 (локально й на
+    Render, де поведінку проксі не задокументовано) заголовки ігноруються.
     """
     forwarded = request.headers.get("x-forwarded-for", "") if config.TRUST_PROXY else ""
     if forwarded.strip():

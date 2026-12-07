@@ -4,7 +4,7 @@
 
 Курсова робота з дисципліни «Бази даних» (тема: «Вебзастосунок для пошуку користувачів для спільних активностей за заданими критеріями»). Головне в проєкті — реляційна база PostgreSQL; вебчастина показує, як вона працює в реальному застосунку.
 
-**Демоверсія:** _посилання з'явиться після розгортання на PythonAnywhere_ ([інструкція](docs/DEPLOYMENT.md)). Дані в ній синтетичні, реєстрація — за кодом запрошення.
+**Демоверсія:** https://linkup-2xl2.onrender.com (Render, безкоштовний тариф: після простою сайт прокидається близько хвилини; [інструкція](docs/DEPLOYMENT.md)). Дані в ній синтетичні, реєстрація — за кодом запрошення.
 
 ![Головна сторінка](docs/screenshots/home-light.webp)
 
@@ -68,7 +68,7 @@ app/static/    index.html · app.js · js/{api.js, core, components, pages} · c
 tests/         pytest на PostgreSQL · tests/frontend (node --test)
 docs/          DATABASE · TRANSACTIONS · DBEAVER_DEMO · API · SECURITY · TESTING · REQUIREMENTS · DECISIONS · DEPLOYMENT
 manage.py      create-admin · reset-password · init-db
-deploy/        pythonanywhere/start.sh (запуск на хостингу)
+Dockerfile     образ для Docker Compose і Render
 ```
 
 ## Локальний запуск
@@ -102,14 +102,14 @@ LINKUP_TEST_SERVER="postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433
 node --test tests/frontend
 ```
 
-96 тестів pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — [docs/TESTING.md](docs/TESTING.md).
+98 тестів pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — [docs/TESTING.md](docs/TESTING.md).
 
 ## Документація
 
 - [Посібник для захисту](STUDENT_GUIDE.md) — що показати й як пояснити базу даних.
 - [База даних](docs/DATABASE.md) · [Транзакції](docs/TRANSACTIONS.md) · [Демонстрація в DBeaver](docs/DBEAVER_DEMO.md)
 - [API](docs/API.md) · [Безпека](docs/SECURITY.md) · [Тестування](docs/TESTING.md) · [Вимоги](docs/REQUIREMENTS.md) · [Рішення](docs/DECISIONS.md)
-- [Розгортання на PythonAnywhere](docs/DEPLOYMENT.md) · [Дизайн-система](docs/design/DESIGN_SYSTEM.md) · [Історія змін](docs/CHANGELOG.md)
+- [Розгортання на Render](docs/DEPLOYMENT.md) · [Дизайн-система](docs/design/DESIGN_SYSTEM.md) · [Історія змін](docs/CHANGELOG.md)
 
 ## Ліцензії та атрибуція
 
