@@ -25,10 +25,11 @@ def test_client_ip_takes_address_added_by_proxy(monkeypatch):
     assert client_ip(fake_request("6.6.6.6, 203.0.113.7")) == "203.0.113.7"
 
 
-def test_client_ip_prefers_real_ip_header_from_railway(monkeypatch):
+def test_client_ip_ignores_real_ip_header_set_by_client(monkeypatch):
+    # X-Real-IP проксі не гарантує, тому підроблене значення не змінює ключ ліміту.
     monkeypatch.setattr(config, "TRUST_PROXY", True)
     request = Request({"type": "http", "client": ("10.0.0.1", 5000),
-                       "headers": [(b"x-real-ip", b"203.0.113.9"), (b"x-forwarded-for", b"6.6.6.6")]})
+                       "headers": [(b"x-real-ip", b"6.6.6.6"), (b"x-forwarded-for", b"6.6.6.6, 203.0.113.9")]})
     assert client_ip(request) == "203.0.113.9"
 
 
@@ -76,12 +77,12 @@ def test_registrations_are_rate_limited(monkeypatch):
 
 
 def test_total_registration_limit_holds_with_spoofed_ips(monkeypatch):
-    # Навіть якщо проксі пропустив підроблений X-Real-IP, загальна межа реєстрацій спрацює.
+    # Навіть якщо IP вдалося змінити (інший пристрій, VPN), загальна межа реєстрацій спрацює.
     monkeypatch.setattr(config, "TRUST_PROXY", True)
     monkeypatch.setattr(config, "REGISTRATIONS_PER_HOUR_TOTAL", 2)
     client = new_client()
     codes = [client.post("/api/auth/register", json={**NEW_USER, "email": f"spoof{n}@test.linkup"},
-                         headers={"X-Real-IP": f"192.0.2.{n}"}).status_code for n in range(3)]
+                         headers={"X-Forwarded-For": f"192.0.2.{n}"}).status_code for n in range(3)]
     assert codes == [201, 201, 429]
 
 

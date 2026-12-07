@@ -132,15 +132,14 @@ def same_origin(request: Request) -> bool:
 def client_ip(request: Request) -> str:
     """IP-адреса клієнта для обмежень частоти.
 
-    За проксі хостингу застосунок бачить адресу самого проксі. Railway передає адресу клієнта
-    в X-Real-IP; інші проксі дописують її останньою в X-Forwarded-For (ліві значення міг надіслати
-    сам клієнт, тому їм не довіряємо). Без проксі (LINKUP_TRUST_PROXY=0) заголовки ігноруються.
+    За проксі хостингу застосунок бачить адресу самого проксі. Проксі PythonAnywhere дописує
+    адресу, з якої отримав запит, останньою в X-Forwarded-For; ліві значення та X-Real-IP
+    міг надіслати сам клієнт, тому їм не довіряємо. Без проксі (LINKUP_TRUST_PROXY=0)
+    заголовки ігноруються.
     """
-    if config.TRUST_PROXY:
-        real_ip = request.headers.get("x-real-ip", "").strip()
-        forwarded = request.headers.get("x-forwarded-for", "")
-        if real_ip or forwarded:
-            return real_ip or forwarded.split(",")[-1].strip()
+    forwarded = request.headers.get("x-forwarded-for", "") if config.TRUST_PROXY else ""
+    if forwarded.strip():
+        return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
