@@ -42,3 +42,10 @@ htmlcov/
 
 # Uploaded profile photos (LINKUP_MEDIA_DIR); never commit user files
 /media/
+
+# Logs, database dumps and other local backups
+*.log
+*.dump
+*.backup
+/backups/
+*.tmp
