@@ -54,7 +54,7 @@ INSERT INTO activities (id, host_id, category_id, district_id, title, descriptio
                         latitude, longitude, starts_at, max_participants, status) VALUES
     (1, 1, 4, 1, 'Вечірня прогулянка двориками', 'Неспішна прогулянка центром з фотопаузами.',
         'Площа Ринок, біля фонтану Нептуна', 49.84180, 24.03170, (current_date + interval '2 days 18 hours') AT TIME ZONE 'Europe/Kyiv', 6, 'open'),
-    (2, 3, 5, 3, 'Настільні ігри в суботу', 'Кілька коротких партій для новачків і не тільки.',
+    (2, 3, 5, 3, 'Настільні ігри в кав''ярні', 'Кілька коротких партій для новачків і не тільки.',
         'вул. Пекарська, 12, ігрова кав''ярня', 49.83620, 24.04150, (current_date + interval '4 days 17 hours') AT TIME ZONE 'Europe/Kyiv', 5, 'open'),
     (3, 5, 2, 1, 'Перегляд нового фільму', 'Йдемо на вечірній сеанс, потім обговорення.',
         'Кінотеатр на пр. Свободи', 49.84390, 24.02630, (current_date + interval '3 days 19 hours') AT TIME ZONE 'Europe/Kyiv', 4, 'open'),

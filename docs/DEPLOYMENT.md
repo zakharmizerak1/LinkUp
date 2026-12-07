@@ -1,138 +1,200 @@
-# Розгортання демоверсії на Railway
+# Розгортання на PythonAnywhere
 
-Публічна версія LinkUp — **демонстраційна**, а не соціальна мережа для реальних людей. У базі лише синтетичні дані, реєстрація — за кодом запрошення. Локальний запуск через Docker Compose (README) від цього не змінюється.
+Публічна версія LinkUp — демонстрація курсової роботи, а не відкрита соціальна мережа. У базі лише синтетичні дані, реєстрація можлива тільки з кодом запрошення. Локальний запуск через Docker Compose (README) від цього не змінюється.
 
-Інструкцію підготовлено за офіційною документацією Railway станом на 06.12.2026 (docs.railway.com: pricing/plans, volumes, volume backups, private networking, PostgreSQL, public networking specs, healthchecks). Перед розгортанням варто звірити ціни: вони змінюються.
+Інструкцію складено за документацією PythonAnywhere станом на 07.12.2026: «Deploying ASGI sites on PythonAnywhere (beta)», «Postgres», «Regular Postgres backups», «Web app client IP addresses», «External VCS», сторінка тарифів і блог (пости 221, 224). Ціни й умови змінюються, тому перед оплатою їх варто звірити.
 
-## 1. Схема
+## 1. Що потрібно від хостингу
 
-| Сервіс Railway | Що це | Том |
+| Вимога | Як на PythonAnywhere |
+| --- | --- |
+| PostgreSQL | лише на платному акаунті: тариф Custom з увімкненою опцією «Postgres server». На безкоштовному акаунті й на тарифі Developer PostgreSQL немає |
+| Версія PostgreSQL | нові бази — PostgreSQL 15. Схему й усі 96 тестів перевірено на 15.20 |
+| FastAPI (ASGI) | є, але в статусі **експериментальної** функції: керування лише з командного рядка (`pa website …`), сайт не показується на сторінці Web, синтаксис команд може змінитися |
+| Python | образ системи «innit»: 3.8–3.13. Використовуємо **3.13** (тести пройдено на 3.13.5) |
+| Статичні файли | для ASGI-сайтів хостинг їх не роздає, тому `/static` роздає сам FastAPI |
+| HTTPS | є на домені `ІМ'Я.pythonanywhere.com` |
+| Доступ до бази ззовні | закритий брандмауером; ззовні — лише через SSH-тунель на платному акаунті |
+
+Чому не безкоштовний акаунт: на ньому немає PostgreSQL, а вихід в інтернет дозволений лише за HTTP(S) до сайтів зі списку, тому зовнішню базу PostgreSQL теж не підключити. До того ж безкоштовний вебзастосунок вимикається, якщо його не продовжувати раз на місяць.
+
+## 2. Вартість
+
+| Варіант | Ціна | Коментар |
 | --- | --- | --- |
-| `Postgres` | шаблон PostgreSQL з каталогу Railway | дані БД (створює шаблон) |
-| `linkup` | цей репозиторій, збирається з `Dockerfile` | `/data/media` — аватари |
+| Beginner (безкоштовний) | $0 | не підходить: немає PostgreSQL |
+| Developer | $10 на місяць | PostgreSQL не входить |
+| **Custom з опцією Postgres** | від $10 на місяць; точна сума залежить від вибраних параметрів | **потрібний варіант** |
 
-- Застосунок підключається до БД **приватною мережею** (`postgres.railway.internal`); публічний TCP-доступ до БД не вмикається.
-- HTTPS і сертифікат на згенерованому домені надає Railway; застосунок за проксі отримує звичайний HTTP.
-- Порт: Railway передає змінну `PORT`, контейнер слухає саме її (`Dockerfile`).
+Ціну опції Postgres сторінка тарифів не показує: суму рахує конструктор у розділі Account → «Customize your plan» після вибору параметрів. Для LinkUp достатньо мінімальних значень: 1 вебзастосунок, мінімум CPU-секунд, мінімальний диск для Postgres. Річна оплата коштує як 10 місяців. **Остаточну суму видно лише в конструкторі, і її погоджує власник проєкту.**
 
-## 2. Змінні середовища сервісу `linkup`
+## 3. Перший запуск
 
-Значення в `<…>` згенеруй самостійно, напр. `python -c "import secrets; print(secrets.token_urlsafe(24))"`. Ніде їх не коміть.
+Нижче `USER` — ім'я акаунта PythonAnywhere, `HOST` і `PORT` — адреса Postgres з вкладки Databases (наприклад, `USER-1234.postgres.pythonanywhere-services.com` і `11234`).
 
-| Змінна | Значення | Навіщо |
-| --- | --- | --- |
-| `DATABASE_URL` | `postgresql+psycopg://linkup_app:${{shared.LINKUP_DB_APP_PASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}` | застосунок працює під обмеженою роллю `linkup_app`, а не під власником |
-| `LINKUP_DB_APP_PASSWORD` | `<випадковий, ≥16 символів>` — як **shared variable** | пароль ролі `linkup_app` (створює `init-db`) |
-| `LINKUP_PUBLIC_ORIGIN` | `https://<домен>` (без `/` у кінці) | перевірка `Origin` для захисту від CSRF |
-| `LINKUP_ALLOWED_HOSTS` | `<домен>,healthcheck.railway.app` | довірені хости; другий — для healthcheck Railway |
-| `LINKUP_COOKIE_SECURE` | `1` | cookie лише через HTTPS (+ заголовок HSTS) |
-| `LINKUP_TRUST_PROXY` | `1` (після перевірки з кроку 8 розділу 4) | IP клієнта з `X-Real-IP` проксі Railway — для лімітів за IP |
-| `LINKUP_API_DOCS` | `0` | вимикає `/docs` і `/openapi.json` |
-| `LINKUP_INVITE_CODE` | `<випадковий код>` | реєстрація лише з кодом запрошення |
-| `RAILWAY_RUN_UID` | `0` | Railway монтує том від root; `docker-entrypoint.sh` виправляє власника каталогу й одразу перемикається на користувача 10001 |
+### 3.1. Акаунт і база
 
-Лише для **першого** розгортання (після успішної ініціалізації видали їх — тоді в застосунку не залишиться пароля власника БД):
+1. Account → «Customize your plan»: увімкнути «Postgres server», вибрати мінімальний диск, перевірити суму й оплатити.
+2. Databases → Postgres: задати пароль суперкористувача `super` (це адміністратор бази, вебзастосунок ним не користується).
+3. Databases → «Start a console on default database» і виконати:
+
+   ```sql
+   CREATE DATABASE linkup;
+   ```
+
+### 3.2. Код з GitHub
+
+Репозиторій приватний, тому PythonAnywhere отримує окремий ключ лише для читання (deploy key). Токени в URL не зберігаються.
+
+```bash
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 -C "pythonanywhere-linkup"
+cat ~/.ssh/id_ed25519.pub
+```
+
+Вивід додати на GitHub: репозиторій → Settings → Deploy keys → Add deploy key, без «Allow write access». Далі:
+
+```bash
+git clone -b release/public-demo git@github.com:zakharmizerak1/LinkUp.git ~/LinkUp
+```
+
+### 3.3. Віртуальне середовище
+
+```bash
+mkvirtualenv linkup --python=python3.13
+pip install -r ~/LinkUp/requirements.txt
+deactivate
+python3.13 -m pip install --user --upgrade pythonanywhere   # команда pa
+mkdir -p ~/linkup-media                                      # аватари
+```
+
+### 3.4. Змінні середовища
+
+Секрети зберігаються лише у файлах у домашньому каталозі, не в репозиторії. Випадкове значення: `python3.13 -c "import secrets; print(secrets.token_urlsafe(24))"`.
+
+Постійний файл `~/.linkup.env` (його читає `deploy/pythonanywhere/start.sh`):
 
 | Змінна | Значення |
 | --- | --- |
-| `LINKUP_OWNER_DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `LINKUP_DEMO_PASSWORD` | `<≥12 символів>` — спільний пароль восьми демо-людей `…@demo.linkup` |
-| `LINKUP_ADMIN_EMAIL` | адреса адміністратора демоверсії |
-| `LINKUP_ADMIN_PASSWORD` | `<≥12 символів>` |
+| `DATABASE_URL` | `postgresql+psycopg://linkup_app:APP_PASSWORD@HOST:PORT/linkup` |
+| `LINKUP_MEDIA_DIR` | `/home/USER/linkup-media` |
+| `LINKUP_PUBLIC_ORIGIN` | `https://USER.pythonanywhere.com` |
+| `LINKUP_ALLOWED_HOSTS` | `USER.pythonanywhere.com` |
+| `LINKUP_COOKIE_SECURE` | `1` |
+| `LINKUP_TRUST_PROXY` | `1` (див. крок 3 розділу 4) |
+| `LINKUP_API_DOCS` | `0` |
+| `LINKUP_INVITE_CODE` | випадковий код запрошення |
 
-Відомий з репозиторію пароль `demo-pass-2026` на хостингу **не діє**: `init-db` замінює його.
+Тимчасовий файл `~/.linkup-init.env` (лише для ініціалізації, потім видалити):
 
-## 3. Налаштування сервісу `linkup`
-
-| Параметр (Settings) | Значення |
+| Змінна | Значення |
 | --- | --- |
-| Source | GitHub-репозиторій, гілка `release/public-demo` (або `railway up` з локальної папки) |
-| Builder | Dockerfile (Railway бере `Dockerfile` з кореня автоматично) |
-| Pre-deploy command | `python manage.py init-db` |
-| Healthcheck path | `/api/health` (перевіряє й з'єднання з БД) |
-| Volume | змонтувати в `/data/media` |
-| Networking | Generate Domain (публічний домен із HTTPS) |
-| Replicas | 1 (ліміти частоти запитів зберігаються в пам'яті одного процесу) |
+| `LINKUP_OWNER_DATABASE_URL` | `postgresql://super:SUPER_PASSWORD@HOST:PORT/linkup` |
+| `LINKUP_DB_APP_PASSWORD` | `APP_PASSWORD` (той самий, що в `DATABASE_URL`, щонайменше 16 символів) |
+| `LINKUP_DEMO_PASSWORD` | спільний пароль восьми демо-людей `…@demo.linkup`, щонайменше 12 символів |
+| `LINKUP_ADMIN_EMAIL` | email адміністратора демоверсії |
+| `LINKUP_ADMIN_PASSWORD` | пароль адміністратора, щонайменше 12 символів |
 
-Railway підтримує файли `railway.json`/`railway.toml` (config as code), але оголосив їх застарілими: їх перестануть читати з 01.01.2027. Тому налаштування задаються в панелі сервісу, а не файлом у репозиторії.
+Формат файлів — рядки `ЗМІННА=значення` без пробілів навколо `=`. Після створення: `chmod 600 ~/.linkup.env ~/.linkup-init.env`.
 
-## 4. Порядок першого розгортання
+### 3.5. Ініціалізація бази
 
-1. Railway → New Project → **Deploy PostgreSQL**. Публічний доступ до БД не вмикай.
-2. У тому ж проєкті: New → GitHub Repo → цей репозиторій (або CLI: `railway link`, потім `railway up`).
-3. Сервіс `linkup` → Settings → Networking → **Generate Domain**. Запиши домен.
-4. Задай змінні з розділу 2 (разом із тимчасовими), налаштування з розділу 3, підключи том `/data/media`.
-5. Deploy. Pre-deploy виконає `init-db`: у журналі має бути рядок `init-db: схему, демо-дані, адміністратора й роль linkup_app створено`. Потім healthcheck `/api/health` має повернути 200.
-6. Видали `LINKUP_OWNER_DATABASE_URL`, `LINKUP_DEMO_PASSWORD`, `LINKUP_ADMIN_PASSWORD` і перезапусти. Без змінної власника `init-db` нічого не робить, а на вже створеній схемі виводить «схема вже існує» і не змінює даних.
-7. Перевір: `https://<домен>/api/health` → `{"status":"ok"}`; `https://<домен>/openapi.json` повертає сторінку сайту, а не JSON; реєстрація без коду → «Неправильний код запрошення»; вхід демо-людини з новим паролем; відповідь має заголовок `Strict-Transport-Security`, cookie — `Secure; HttpOnly; SameSite=lax`.
-8. **Перевірка довіри до `X-Real-IP`.** Документація Railway (Public Networking → Specs & Limits) лише називає `X-Real-IP` заголовком з IP клієнта, але не каже, чи проксі замінює значення, надіслане самим клієнтом. Тому перевір на розгорнутому сайті — шість невдалих входів одного email з різними підробленими адресами:
+```bash
+cd ~/LinkUp && workon linkup
+set -a; . ~/.linkup.env; . ~/.linkup-init.env; set +a
+python manage.py init-db
+rm ~/.linkup-init.env
+```
 
-   ```sh
+`init-db` в одній транзакції виконує `db/schema.sql`, `db/views.sql` і `db/seed.sql`, замінює відомий з репозиторію пароль демо-людей (`demo-pass-2026`) на `LINKUP_DEMO_PASSWORD`, створює адміністратора й роль `linkup_app` та видає їй права з `db/grants.sql`. Очікуваний рядок у виводі: `init-db: схему, демо-дані, адміністратора й роль linkup_app створено`.
+
+Повторний запуск нічого не очищає й не дублює: якщо таблиця `users` уже є, команда пише «схема вже існує» і завершується.
+
+Об'єкти бази належать `super`, а вебзастосунок працює під `linkup_app`. Ця роль не є суперкористувачем, не створює ролей і має лише права з `db/grants.sql`.
+
+### 3.6. Запуск сайту
+
+```bash
+pa website create --domain USER.pythonanywhere.com \
+  --command 'bash /home/USER/LinkUp/deploy/pythonanywhere/start.sh'
+```
+
+Кілька секунд після створення сайт може відповідати 404. Це відома поведінка хостингу: досить оновити сторінку.
+
+## 4. Перевірка після запуску
+
+1. `https://USER.pythonanywhere.com/api/health` → `{"status":"ok"}` (перевіряє і з'єднання з базою).
+2. `https://USER.pythonanywhere.com/openapi.json` повертає сторінку сайту, а не JSON.
+3. **IP клієнта.** PythonAnywhere гарантує лише останню адресу в `X-Forwarded-For`, тобто адресу, з якої балансувальник отримав запит. Застосунок бере саме її, а `X-Real-IP` ігнорує. Перевірка: шість невдалих входів одного email з різними підробленими адресами.
+
+   ```bash
    for n in 1 2 3 4 5 6; do
-     curl -s -o /dev/null -w "%{http_code} " -X POST "https://<домен>/api/auth/login" \
-       -H "Origin: https://<домен>" -H "Content-Type: application/json" -H "X-Real-IP: 192.0.2.$n" \
+     curl -s -o /dev/null -w "%{http_code} " -X POST "https://USER.pythonanywhere.com/api/auth/login" \
+       -H "Origin: https://USER.pythonanywhere.com" -H "Content-Type: application/json" \
+       -H "X-Forwarded-For: 192.0.2.$n" -H "X-Real-IP: 192.0.2.$n" \
        -d '{"email":"check@example.test","password":"wrong-password"}'
    done
    ```
 
-   - `401 401 401 401 401 429` — Railway задає `X-Real-IP` сам, підробка не діє: залиш `LINKUP_TRUST_PROXY=1`.
-   - шість разів `401` — заголовок від клієнта проходить: встанови `LINKUP_TRUST_PROXY=0`. Тоді ліміти за IP стають спільними для всіх відвідувачів (суворіші, але не обхідні).
+   Очікується `401 401 401 401 401 429`: підроблені адреси не обходять ліміт. Якщо 429 не з'являється, встанови `LINKUP_TRUST_PROXY=0` і перезапусти сайт. Тоді ліміти за IP стануть спільними для всіх відвідувачів: суворішими, але без способу їх обійти. Межі, що не залежать від IP (20 невдалих входів на email за 15 хвилин, 30 реєстрацій на годину для всього сайту), діють завжди.
+4. Реєстрація без коду → «Неправильний код запрошення»; вхід демо-людини з новим паролем; cookie з прапорцями `Secure; HttpOnly; SameSite=lax`.
 
-   Незалежно від результату діють межі, які не залежать від IP: 20 невдалих входів на email за 15 хвилин і 30 реєстрацій на годину для всього сайту (до того ж реєстрація — лише з кодом запрошення).
+## 5. Обслуговування
 
-Повторні розгортання не очищають і не наповнюють БД удруге: ознака — наявність таблиці `users`.
-
-## 5. Що отримують відвідувачі
-
-- Гість бачить головну, каталог планів і карту з центрами районів. Точні місця, email, дати народження й повідомлення гостям не показуються.
-- Для перевірки (викладач, рецензент) автор окремо, не публічно, передає код запрошення **або** пароль демо-акаунтів. Пароль адміністратора нікому не передається.
-- Особисті повідомлення бачать лише двоє учасників діалогу; адмінфункції — лише роль `admin`.
+| Дія | Команда (Bash-консоль PythonAnywhere) |
+| --- | --- |
+| Перезапуск | `pa website reload --domain USER.pythonanywhere.com` |
+| Стан сайту й шляхи до журналів | `pa website get --domain USER.pythonanywhere.com` |
+| Журнали | `/var/log/USER.pythonanywhere.com.error.log`, `.server.log`, `.access.log` (також через сторінку Files) |
+| Оновлення з GitHub | `cd ~/LinkUp && git pull && workon linkup && pip install -r requirements.txt && pa website reload --domain USER.pythonanywhere.com` |
+| Змінити код запрошення | відредагувати `LINKUP_INVITE_CODE` у `~/.linkup.env`, потім перезапуск |
+| Новий пароль користувача | `cd ~/LinkUp && workon linkup && set -a && . ~/.linkup.env && set +a && python manage.py reset-password EMAIL` |
 
 ## 6. Резервне копіювання й відновлення
 
-**Railway Backups.** Сервіс `Postgres` → вкладка Backups: ручні копії й розклад (щодня — зберігаються 6 днів, щотижня — 27 днів, щомісяця — 89 днів). Відновлення створює новий том у тому самому проєкті. Увага: очищення тому (wipe) видаляє і його копії. Розклад варто додати й для тому `/data/media`.
+PythonAnywhere захищає дані Postgres від збою обладнання, але не дає повернутися до стану на певний момент. Тому копії робимо самі через `pg_dump`.
 
-**Логічна копія, незалежна від Railway.** Потрібен тимчасовий доступ до БД ззовні: сервіс `Postgres` → Settings → Networking → TCP Proxy, рядок підключення — змінна `DATABASE_PUBLIC_URL`. Після копіювання TCP Proxy слід вимкнути (вихідний трафік тарифікується).
+Пароль для `pg_dump` зберігається у `~/.pgpass` (права 600) рядком `HOST:PORT:*:super:SUPER_PASSWORD`. Щоденне завдання (Tasks → Scheduled tasks):
 
-```sh
-# копія (локально, через Docker — без встановлення PostgreSQL)
-docker run --rm -v "$PWD:/backup" postgres:17-bookworm \
-  pg_dump "<DATABASE_PUBLIC_URL>" -Fc --no-owner --no-privileges -f /backup/linkup.dump
-
-# відновлення в порожню БД
-pg_restore -d "<рядок підключення нової БД>" --no-owner --no-privileges --exit-on-error linkup.dump
-# права ролі застосунку в дамп не входять — видати їх знову:
-psql "<рядок підключення нової БД>" -f db/grants.sql
+```bash
+mkdir -p ~/backups && pg_dump --host=HOST --port=PORT --username=super --format=c --file=$HOME/backups/linkup-$(date +\%F).dump linkup && find ~/backups -name 'linkup-*.dump' -mtime +14 -delete
 ```
 
-Процедуру `pg_dump -Fc` → `pg_restore` перевірено на тимчасовій БД: відновлено ті самі рядки, 4 представлення й тригер.
+Копія аватарів: `tar czf ~/backups/media-$(date +%F).tgz -C ~ linkup-media`.
 
-## 7. Прогноз вартості
+Відновлення в нову базу (`CREATE DATABASE linkup_restore;` у Postgres-консолі), потім:
 
-Тарифи з railway.com/pricing (06.12.2026): RAM — $10 за ГБ на місяць, CPU — $20 за vCPU на місяць, том — $0,15 за ГБ на місяць, вихідний трафік — $0,05 за ГБ. Оплачується фактичне використання.
+```bash
+pg_restore --host=HOST --port=PORT --username=super -d linkup_restore --no-owner --no-privileges --exit-on-error ~/backups/linkup-ДАТА.dump
+psql --host=HOST --port=PORT --username=super -d linkup_restore -f ~/LinkUp/db/grants.sql
+```
 
-| Ресурс | Оцінка для демо | На місяць |
-| --- | --- | --- |
-| RAM: застосунок ~0,15 ГБ + PostgreSQL ~0,1 ГБ | ~0,25 ГБ | ≈ $2,5 |
-| CPU у простої та під час демонстрацій | ~0,01–0,03 vCPU | ≈ $0,2–0,6 |
-| Томи: БД + аватари | < 0,5 ГБ | < $0,1 |
-| Трафік | < 1 ГБ | < $0,05 |
-| **Разом використання** | | **≈ $3** |
+Права ролі `linkup_app` у дамп не входять, тому `grants.sql` треба виконати знову. Щоб перейти на відновлену базу, зміни назву бази в `DATABASE_URL` і перезапусти сайт. Процедуру `pg_dump --format=c` → `pg_restore` перевірено на PostgreSQL 15: відновлено ті самі рядки, 4 представлення й тригер.
 
-Це **оцінка**, а не вимір: реальне споживання видно в панелі Usage після першого тижня роботи.
+## 7. Типові помилки
 
-| Тариф | Ціна | Що важливо для LinkUp |
-| --- | --- | --- |
-| Trial | одноразово $5 на 30 днів, без картки | достатньо, щоб показати проєкт на захисті |
-| Free | $0, без картки | 0,5 ГБ RAM і 0,5 ГБ тому на сервіс, 1 проєкт / 3 сервіси; сервіси **засинають** після 5–10 хв без вихідного трафіку (перше відкриття повільне) |
-| Hobby | $5 на місяць, у них уже входить $5 використання | очікувані ≈ $3 покриваються — **разом ≈ $5 на місяць**; сервіси не засинають, том до 5 ГБ |
-| Pro | $20 на місяць | для демо не потрібен |
+| Ознака | Причина й рішення |
+| --- | --- |
+| 404 одразу після `pa website create` | сайт ще запускається; оновити сторінку через кілька секунд |
+| 502 або сайт не відповідає | помилка під час старту: дивитися `…server.log` і `…error.log`; часто це хибний шлях у команді або відсутній `~/.linkup.env` |
+| `/api/health` повертає 500 | немає з'єднання з базою: перевірити `HOST`, `PORT` і пароль `linkup_app` у `DATABASE_URL` |
+| 400 «Invalid host header» | `LINKUP_ALLOWED_HOSTS` не збігається з доменом |
+| 403 «Запит з чужого сайту відхилено» | `LINKUP_PUBLIC_ORIGIN` не збігається з адресою в браузері (`https://`, без `/` у кінці) |
+| вхід ніби проходить, але сесія не зберігається | сайт відкрито через `http://` при `LINKUP_COOKIE_SECURE=1`; відкривати через `https://` |
+| `init-db: LINKUP_OWNER_DATABASE_URL не задано` | не підвантажено `~/.linkup-init.env` |
 
-Рекомендація: для захисту — Trial; для постійного демо — Hobby (потрібна картка, оплата постфактум). Ліміт витрат можна задати в розділі Usage.
+## 8. Відомі обмеження
 
-## 8. Що потрібно від власника
+- ASGI на PythonAnywhere — експериментальна функція: команди `pa website` і ціни на ASGI-сайти можуть змінитися.
+- Примусове перенаправлення з `http://` на `https://` для ASGI-сайтів у документації не описане. Після першого відвідування через HTTPS браузер сам відкриває сайт через HTTPS (заголовок HSTS).
+- Ліміти частоти запитів зберігаються в пам'яті одного процесу Uvicorn і обнуляються після перезапуску.
+- Локально працює PostgreSQL 17, на хостингу — 15. Схема не використовує можливостей, яких немає в 15, і тести пройдено на обох версіях.
 
-1. Акаунт Railway (вхід через GitHub). Платний тариф і картку — лише за власним рішенням.
-2. Дозволити Railway доступ лише до цього репозиторію (під час підключення GitHub Repo) **або** встановити Railway CLI і виконати `railway login`, `railway link`, `railway up` з локальної папки.
-3. Для деплою з GitHub гілка `release/public-demo` має бути на GitHub.
-4. Згенерувати й зберегти в менеджері паролів значення з розділу 2.
+## 9. Коротко для власника проєкту
+
+- **Відкрити сайт:** `https://USER.pythonanywhere.com` з будь-якого браузера; ноутбук для цього не потрібен.
+- **Увійти адміністратором:** email і пароль з `LINKUP_ADMIN_EMAIL` і `LINKUP_ADMIN_PASSWORD`, пункт меню «Адмін».
+- **Видати код запрошення:** повідомити значення `LINKUP_INVITE_CODE` особисто, не публікувати. Як змінити код — розділ 5.
+- **Показати викладачу:** дати посилання і код запрошення або пароль демо-акаунтів (`olena@demo.linkup` тощо). Пароль адміністратора нікому не передавати.
+- **Оновити й перезапустити:** розділ 5.
+- **Перевірити стан:** відкрити `/api/health`; якщо щось не так — `pa website get` і журнали.
+- **Контролювати витрати:** Account → поточний тариф і дата наступного списання. Сума не змінюється, поки не змінено параметри тарифу.

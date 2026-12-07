@@ -46,7 +46,7 @@ def test_search_filters(guest):
     items = guest.get("/api/activities", params={"district_id": 4}).json()["items"]
     assert items and all(item["district_id"] == 4 for item in items)
     items = guest.get("/api/activities", params={"q": "ігри"}).json()["items"]
-    assert [item["title"] for item in items] == ["Настільні ігри в суботу"]
+    assert [item["title"] for item in items] == ["Настільні ігри в кав'ярні"]
 
 
 def test_search_hides_completed_and_past(guest):

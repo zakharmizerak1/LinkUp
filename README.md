@@ -4,13 +4,15 @@
 
 Курсова робота з дисципліни «Бази даних» (тема: «Вебзастосунок для пошуку користувачів для спільних активностей за заданими критеріями»). Головне в проєкті — реляційна база PostgreSQL; вебчастина показує, як вона працює в реальному застосунку.
 
-**Демоверсія:** _посилання з'явиться після розгортання_ ([як розгорнути](docs/DEPLOYMENT.md)). Дані в ній синтетичні, реєстрація — за кодом запрошення.
+**Демоверсія:** _посилання з'явиться після розгортання на PythonAnywhere_ ([інструкція](docs/DEPLOYMENT.md)). Дані в ній синтетичні, реєстрація — за кодом запрошення.
 
 ![Головна сторінка](docs/screenshots/home-light.webp)
 
 | Каталог планів на карті | Сторінка плану (темна тема) |
 | --- | --- |
 | ![Карта планів](docs/screenshots/explore-map-light.webp) | ![План](docs/screenshots/activity-dark.webp) |
+
+![Профіль людини з відсотком збігу інтересів](docs/screenshots/profile-light.webp)
 
 | Пошук людей (телефон) | Повідомлення (телефон, темна тема) |
 | --- | --- |
@@ -66,6 +68,7 @@ app/static/    index.html · app.js · js/{api.js, core, components, pages} · c
 tests/         pytest на PostgreSQL · tests/frontend (node --test)
 docs/          DATABASE · TRANSACTIONS · DBEAVER_DEMO · API · SECURITY · TESTING · REQUIREMENTS · DECISIONS · DEPLOYMENT
 manage.py      create-admin · reset-password · init-db
+deploy/        pythonanywhere/start.sh (запуск на хостингу)
 ```
 
 ## Локальний запуск
@@ -106,7 +109,7 @@ node --test tests/frontend
 - [Посібник для захисту](STUDENT_GUIDE.md) — що показати й як пояснити базу даних.
 - [База даних](docs/DATABASE.md) · [Транзакції](docs/TRANSACTIONS.md) · [Демонстрація в DBeaver](docs/DBEAVER_DEMO.md)
 - [API](docs/API.md) · [Безпека](docs/SECURITY.md) · [Тестування](docs/TESTING.md) · [Вимоги](docs/REQUIREMENTS.md) · [Рішення](docs/DECISIONS.md)
-- [Розгортання на Railway](docs/DEPLOYMENT.md) · [Дизайн-система](docs/design/DESIGN_SYSTEM.md) · [Історія змін](docs/CHANGELOG.md)
+- [Розгортання на PythonAnywhere](docs/DEPLOYMENT.md) · [Дизайн-система](docs/design/DESIGN_SYSTEM.md) · [Історія змін](docs/CHANGELOG.md)
 
 ## Ліцензії та атрибуція
 
