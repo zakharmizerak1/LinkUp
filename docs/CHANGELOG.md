@@ -6,6 +6,7 @@
 - `Dockerfile` запускає `manage.py init-db`, потім Uvicorn на `0.0.0.0:$PORT`; SQL-файли схеми входять в образ. Скрипт для PythonAnywhere видалено.
 - З `RENDER=true` застосунок не стартує без HTTPS-адреси, конкретного хоста, `Secure`-cookie, коду запрошення й з увімкненою документацією API.
 - Адреса бази з `postgresql://` автоматично отримує драйвер psycopg; `init-db` зрозуміло зупиняється, якщо користувач БД не може створити роль `linkup_app`.
+- Повторний `init-db` з `LINKUP_DB_APP_PASSWORD` відновлює роль `linkup_app` (пароль і права з `grants.sql`), не змінюючи таблиць і записів, і перевіряє вхід ролі та збіг пароля з `DATABASE_URL`.
 - На Render `LINKUP_TRUST_PROXY=0`: поведінку проксі щодо `X-Forwarded-For` не задокументовано.
 
 ## Розгортання на PythonAnywhere (07.12.2026)

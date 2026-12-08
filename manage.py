@@ -16,6 +16,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import select
 
 from app.db import SessionLocal
@@ -63,13 +64,60 @@ def required(name: str, min_length: int = 12) -> str:
     return value
 
 
+APP_ROLE = "linkup_app"
+
+
+def sync_app_role(conn: psycopg.Connection, app_password: str) -> None:
+    """Створює роль linkup_app або оновлює її пароль і заново видає права з grants.sql.
+
+    Таблиць і записів не змінює: лише атрибут LOGIN, пароль ролі та права доступу.
+    Нових атрибутів (SUPERUSER, CREATEDB, CREATEROLE) роль не отримує.
+    """
+    role_exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (APP_ROLE,)).fetchone()
+    if role_exists:
+        command = "ALTER ROLE {} WITH LOGIN PASSWORD {}"
+    else:
+        command = "CREATE ROLE {} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD {}"
+    try:
+        conn.execute(sql.SQL(command).format(sql.Identifier(APP_ROLE), sql.Literal(app_password)))
+    except psycopg.errors.InsufficientPrivilege:
+        # Виняток усередині with скасовує всю транзакцію: база лишається без змін.
+        sys.exit("init-db: користувач БД не може створити чи змінити роль linkup_app (немає права CREATEROLE). Нічого не змінено.")
+    conn.execute((Path(__file__).parent / "db" / "grants.sql").read_text(encoding="utf-8"))
+
+
+def check_app_access(owner_url: str, app_password: str) -> None:
+    """Перевіряє, що linkup_app входить з LINKUP_DB_APP_PASSWORD і не має зайвих привілеїв."""
+    try:
+        with psycopg.connect(owner_url, user=APP_ROLE, password=app_password, connect_timeout=10) as conn:
+            superuser, createrole, createdb, bypassrls = conn.execute(
+                "SELECT rolsuper, rolcreaterole, rolcreatedb, rolbypassrls FROM pg_roles WHERE rolname = current_user"
+            ).fetchone()
+            can_read = conn.execute("SELECT has_table_privilege('users', 'SELECT')").fetchone()[0]
+    except psycopg.OperationalError:
+        sys.exit("init-db: linkup_app не може увійти з паролем LINKUP_DB_APP_PASSWORD")
+    if superuser or createrole or createdb or bypassrls:
+        sys.exit("init-db: роль linkup_app має зайві привілеї (SUPERUSER, CREATEROLE, CREATEDB або BYPASSRLS)")
+    if not can_read:
+        sys.exit("init-db: роль linkup_app не має прав на таблиці")
+
+    # Застосунок підключається за DATABASE_URL: користувач і пароль мають збігатися з перевіреними.
+    app_url = os.environ.get("DATABASE_URL", "").replace("postgresql+psycopg://", "postgresql://")
+    if app_url:
+        params = conninfo_to_dict(app_url)
+        if params.get("user") == APP_ROLE and params.get("password") != app_password:
+            sys.exit("init-db: пароль у DATABASE_URL не збігається з LINKUP_DB_APP_PASSWORD")
+
+
 def init_db() -> None:
-    """Готує нову БД на хостингу. Повторний запуск нічого не очищає й не наповнює вдруге.
+    """Готує БД на хостингу. Повторний запуск не очищає й не наповнює таблиці вдруге.
 
     Підключається як власник схеми (LINKUP_OWNER_DATABASE_URL). Якщо змінну не задано, нічого
-    не робить: після першого розгортання її варто видалити, щоб застосунок не мав пароля власника.
+    не робить: після розгортання її варто видалити, щоб застосунок не мав пароля власника.
     Перший раз в одній транзакції виконує schema.sql, views.sql і seed.sql, замінює відомий
     пароль демо-людей на LINKUP_DEMO_PASSWORD, створює адміністратора, роль linkup_app і її права.
+    Якщо схема вже є, а LINKUP_DB_APP_PASSWORD задано, лише відновлює роль linkup_app: її пароль
+    і права з grants.sql. Наприкінці перевіряє, що linkup_app входить з цим паролем.
     """
     owner_url = os.environ.get("LINKUP_OWNER_DATABASE_URL", "").replace("postgresql+psycopg://", "postgresql://")
     if not owner_url:
@@ -78,28 +126,28 @@ def init_db() -> None:
     db_dir = Path(__file__).parent / "db"
     with psycopg.connect(owner_url) as conn:
         if conn.execute("SELECT to_regclass('public.users')").fetchone()[0] is not None:
-            print("init-db: схема вже існує — дані не змінюю")
-            return
-        demo_password = required("LINKUP_DEMO_PASSWORD")
-        admin_email = required("LINKUP_ADMIN_EMAIL", 6).lower()
-        admin_password = required("LINKUP_ADMIN_PASSWORD")
-        app_password = required("LINKUP_DB_APP_PASSWORD", 16)
-        for name in ("schema.sql", "views.sql", "seed.sql"):
-            conn.execute((db_dir / name).read_text(encoding="utf-8"))
-        conn.execute("UPDATE users SET password_hash = %s WHERE email LIKE '%%@demo.linkup'", (hash_password(demo_password),))
-        conn.execute(
-            "INSERT INTO users (email, password_hash, name, birth_date, role) VALUES (%s, %s, 'Адміністратор', '1990-01-01', 'admin')",
-            (admin_email, hash_password(admin_password)),
-        )
-        role_exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'linkup_app'").fetchone()
-        command = "ALTER ROLE linkup_app LOGIN PASSWORD {}" if role_exists else "CREATE ROLE linkup_app LOGIN PASSWORD {}"
-        try:
-            conn.execute(sql.SQL(command).format(sql.Literal(app_password)))
-        except psycopg.errors.InsufficientPrivilege:
-            # Виняток усередині with скасовує всю транзакцію: база лишається порожньою.
-            sys.exit("init-db: користувач БД не може створювати ролі (немає права CREATEROLE). Нічого не змінено.")
-        conn.execute((db_dir / "grants.sql").read_text(encoding="utf-8"))
-    print("init-db: схему, демо-дані, адміністратора й роль linkup_app створено")
+            if not os.environ.get("LINKUP_DB_APP_PASSWORD"):
+                print("init-db: схема вже існує — дані не змінюю")
+                return
+            app_password = required("LINKUP_DB_APP_PASSWORD", 16)
+            sync_app_role(conn, app_password)
+            message = "init-db: схема вже існує — дані не змінюю; пароль і права linkup_app синхронізовано"
+        else:
+            demo_password = required("LINKUP_DEMO_PASSWORD")
+            admin_email = required("LINKUP_ADMIN_EMAIL", 6).lower()
+            admin_password = required("LINKUP_ADMIN_PASSWORD")
+            app_password = required("LINKUP_DB_APP_PASSWORD", 16)
+            for name in ("schema.sql", "views.sql", "seed.sql"):
+                conn.execute((db_dir / name).read_text(encoding="utf-8"))
+            conn.execute("UPDATE users SET password_hash = %s WHERE email LIKE '%%@demo.linkup'", (hash_password(demo_password),))
+            conn.execute(
+                "INSERT INTO users (email, password_hash, name, birth_date, role) VALUES (%s, %s, 'Адміністратор', '1990-01-01', 'admin')",
+                (admin_email, hash_password(admin_password)),
+            )
+            sync_app_role(conn, app_password)
+            message = "init-db: схему, демо-дані, адміністратора й роль linkup_app створено"
+    check_app_access(owner_url, app_password)
+    print(message)
 
 
 if __name__ == "__main__":
