@@ -20,9 +20,9 @@ import pytest
 
 SERVER = os.environ.get("LINKUP_TEST_SERVER")
 if not SERVER:
-    pytest.exit("Задай LINKUP_TEST_SERVER (див. tests/conftest.py)", returncode=2)
+    pytest.exit("Задай LINKUP_TEST_SERVER (див. tests/backend/conftest.py)", returncode=2)
 
-ROOT = Path(__file__).parent.parent
+ROOT = Path(__file__).resolve().parents[2]  # корінь репозиторію
 TEST_DB_URL = f"{SERVER}/linkup_test"
 
 
@@ -40,7 +40,7 @@ def create_test_database() -> None:
 
 create_test_database()
 # Застосунок підключається до тестової бази як власник, але одразу перемикається на роль linkup_app
-# (параметр role). Змінні задаємо до імпорту app.
+# (параметр role). Змінні задаємо до імпорту backend.
 APP_DB_URL = TEST_DB_URL.replace("postgresql://", "postgresql+psycopg://") + "?options=-c%20role%3Dlinkup_app"
 os.environ["DATABASE_URL"] = APP_DB_URL
 os.environ["LINKUP_MEDIA_DIR"] = str(ROOT / ".pytest_cache" / "media")
@@ -51,7 +51,7 @@ os.environ["LINKUP_REGISTER_LIMIT_TOTAL"] = "100000"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import app, recent_requests  # noqa: E402
+from backend.main import app, recent_requests  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

@@ -2,8 +2,8 @@
 
 from starlette.requests import Request
 
-from app import config
-from app.security import client_ip
+from backend import config
+from backend.security import client_ip
 
 from .conftest import new_client, register
 
@@ -108,8 +108,8 @@ def test_static_files_are_revalidated():
 def test_internal_error_details_are_hidden(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from app.main import app
-    from app.routers import catalog
+    from backend.main import app
+    from backend.routers import catalog
 
     def broken(*args, **kwargs):
         raise RuntimeError("secret connection string postgresql://owner:pw@db")
@@ -137,7 +137,7 @@ def test_hosting_refuses_unsafe_settings(monkeypatch):
 
 
 def test_database_url_from_hosting_gets_psycopg_driver():
-    from app.db import with_psycopg_driver
+    from backend.db import with_psycopg_driver
 
     assert with_psycopg_driver("postgresql://u:p@dpg-x-a/linkup") == "postgresql+psycopg://u:p@dpg-x-a/linkup"
     assert with_psycopg_driver("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"

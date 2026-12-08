@@ -8,7 +8,7 @@ import psycopg
 import pytest
 
 import manage
-from tests.conftest import SERVER
+from tests.backend.conftest import SERVER
 
 DB = "linkup_init_test"
 OWNER_URL = f"{SERVER}/{DB}"

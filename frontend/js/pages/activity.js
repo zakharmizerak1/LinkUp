@@ -1,7 +1,7 @@
 // Сторінка плану /activities/ID: деталі, заявка на участь, керування для організатора.
 // Точне місце й імена учасників сервер віддає лише організатору та прийнятим учасникам.
 // Кнопки показуємо лише тоді, коли сервер дозволить дію: після початку плану заявки
-// не приймають, не відхиляють і не скасовують (require_open в app/routers/requests.py).
+// не приймають, не відхиляють і не скасовують (require_open в backend/routers/requests.py).
 import { h, icon, mount } from '../core/dom.js';
 import { getState } from '../core/store.js';
 import { navigate } from '../core/router.js';

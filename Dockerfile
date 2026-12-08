@@ -7,7 +7,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
-COPY app ./app
+COPY backend ./backend
+COPY frontend ./frontend
 COPY manage.py ./
 # SQL-файли потрібні команді `manage.py init-db` для нової бази на хостингу.
 COPY db/schema.sql db/views.sql db/seed.sql db/grants.sql ./db/
@@ -23,4 +24,4 @@ HEALTHCHECK --interval=10s --timeout=3s --retries=5 \
 # Спершу init-db: без LINKUP_OWNER_DATABASE_URL він нічого не робить, а на вже створеній схемі
 # не змінює даних. Якщо ініціалізація не вдалася, сервер не стартує.
 # Порт задає хостинг змінною PORT (Render — 10000); локально — 8000.
-CMD ["sh", "-c", "python manage.py init-db && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-server-header"]
+CMD ["sh", "-c", "python manage.py init-db && exec python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-server-header"]

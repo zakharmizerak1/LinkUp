@@ -28,7 +28,7 @@ LinkUp допомагає знайти компанію на спільну сп
 5. **Люди** — список зі смужкою збігу (в Олени з Іриною — 60 %). «Це **представлення** `v_user_match`, коефіцієнт Жаккара».
 6. **Друзі й повідомлення** — написати можна лише другу.
 7. **Адмінпанель** — статистика з `v_admin_stats`, блокування користувача.
-8. **DBeaver** — відкрий `db/demo.sql` і покажи потрібний розділ. Покроковий порядок — [docs/DBEAVER_DEMO.md](docs/DBEAVER_DEMO.md); пройди його один раз до захисту.
+8. **DBeaver** — відкрий `db/demo.sql` і покажи потрібний розділ. Покроковий порядок — [docs/DBEAVER_DEMO.md](DBEAVER_DEMO.md); пройди його один раз до захисту.
 
 ## 4. База даних простими словами
 
@@ -102,10 +102,10 @@ LinkUp допомагає знайти компанію на спільну сп
 | Представлення | `db/views.sql` |
 | Демо-дані | `db/seed.sql` |
 | Запити для DBeaver | `db/demo.sql` |
-| Блокування й прийняття заявки | `app/routers/requests.py` (`lock_activity`, `decide`) |
-| Пошук людей зі збігом | `app/routers/people.py` |
-| Паролі, сесії, CSRF | `app/security.py` |
-| Тести бази | `tests/test_database.py` |
+| Блокування й прийняття заявки | `backend/routers/requests.py` (`lock_activity`, `decide`) |
+| Пошук людей зі збігом | `backend/routers/people.py` |
+| Паролі, сесії, CSRF | `backend/security.py` |
+| Тести бази | `tests/backend/test_database.py` |
 | Права ролі застосунку | `db/grants.sql` |
 | Пояснення схеми | `docs/DATABASE.md`, `docs/TRANSACTIONS.md` |
 | Порядок демонстрації в DBeaver | `docs/DBEAVER_DEMO.md` |

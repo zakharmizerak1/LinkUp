@@ -1,8 +1,10 @@
 **
 !Dockerfile
 !requirements.txt
-!app/
-!app/**
+!backend/
+!frontend/
+!backend/**
+!frontend/**
 !manage.py
 !db/schema.sql
 !db/views.sql

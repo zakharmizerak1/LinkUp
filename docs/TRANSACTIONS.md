@@ -20,7 +20,7 @@ COMMIT;                                                    -- 4. блокува�
 
 Друга транзакція чекає на кроці 1, доки перша не зробить `COMMIT`. Після цього вона рахує вільні місця вже з урахуванням першої й отримує «Вільних місць немає» (HTTP 409). Вільні місця рахує лише представлення `v_activity_capacity` (функція `capacity()` в `activities.py`), тож формула «максимум − 1 − прийняті» записана в одному місці.
 
-У коді це `lock_activity()` у [`app/routers/requests.py`](../app/routers/requests.py): той самий замок бере подання заявки, її скасування, рішення організатора, а в [`activities.py`](../app/routers/activities.py) — редагування (не можна зменшити місткість нижче прийнятих), завершення й видалення плану.
+У коді це `lock_activity()` у [`backend/routers/requests.py`](../backend/routers/requests.py): той самий замок бере подання заявки, її скасування, рішення організатора, а в [`activities.py`](../backend/routers/activities.py) — редагування (не можна зменшити місткість нижче прийнятих), завершення й видалення плану.
 
 ## Інші гарантії
 
@@ -51,8 +51,8 @@ COMMIT;                                                           -- замок 
 
 ## Перевірка
 
-- `tests/test_database.py::test_row_lock_blocks_second_transaction` — друга транзакція з `FOR UPDATE … NOWAIT` отримує помилку, поки перша тримає замок.
-- `tests/test_activities.py::test_last_place_is_given_only_once` — два потоки одночасно приймають дві заявки на останнє місце: рівно одна відповідь 200, друга 409.
-- `tests/test_auth.py::test_parallel_wrong_logins_respect_the_limit` — 10 одночасних неправильних входів: рівно 5 × 401 і 5 × 429 (без блокування було 10 × 401).
-- `tests/test_social.py::test_parallel_friend_accept_creates_one_notification` — два одночасні «Прийняти»: відповіді 200 і 404, одне сповіщення (стара версія давала 200 і 200 та два сповіщення).
+- `tests/backend/test_database.py::test_row_lock_blocks_second_transaction` — друга транзакція з `FOR UPDATE … NOWAIT` отримує помилку, поки перша тримає замок.
+- `tests/backend/test_activities.py::test_last_place_is_given_only_once` — два потоки одночасно приймають дві заявки на останнє місце: рівно одна відповідь 200, друга 409.
+- `tests/backend/test_auth.py::test_parallel_wrong_logins_respect_the_limit` — 10 одночасних неправильних входів: рівно 5 × 401 і 5 × 429 (без блокування було 10 × 401).
+- `tests/backend/test_social.py::test_parallel_friend_accept_creates_one_notification` — два одночасні «Прийняти»: відповіді 200 і 404, одне сповіщення (стара версія давала 200 і 200 та два сповіщення).
 - Ручна демонстрація у двох вікнах DBeaver — розділ 8 у [`db/demo.sql`](../db/demo.sql).

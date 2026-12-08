@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   parseApiDate, formatTime, kyivLocalToUtcIso, toKyivInputValue,
   kyivOffsetMinutes, plural, count, requestStatus, initials,
-} from '../../app/static/js/core/format.js';
+} from '../../frontend/js/core/format.js';
 
 test('рядок без зони з API трактується як UTC', () => {
   assert.equal(parseApiDate('2026-12-01T16:30:00').getTime(), Date.UTC(2026, 11, 1, 16, 30));

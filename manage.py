@@ -19,9 +19,9 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 from sqlalchemy import select
 
-from app.db import SessionLocal
-from app.models import User
-from app.security import end_all_sessions, hash_password
+from backend.db import SessionLocal
+from backend.models import User
+from backend.security import end_all_sessions, hash_password
 
 
 def ask_password() -> str:

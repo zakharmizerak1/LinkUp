@@ -6,13 +6,13 @@
 
 | Загроза | Захист | Де в коді |
 | --- | --- | --- |
-| Викрадення паролів з БД | Argon2id-хеш, пароль у відкритому вигляді ніде не зберігається | `app/security.py` |
+| Викрадення паролів з БД | Argon2id-хеш, пароль у відкритому вигляді ніде не зберігається | `backend/security.py` |
 | Перебір паролів | 5 невдалих спроб за 15 хвилин на пару email + IP і 20 — на email з будь-яких IP (зміна або підробка IP не допомагає); однакова відповідь для email, якого немає в базі; одночасні спроби виконуються по черзі (`pg_advisory_xact_lock`), тож паралельні запити не обходять ліміт | `security.py`, таблиця `login_attempts` |
 | Викрадення сесії | випадковий токен у cookie `HttpOnly`, `SameSite=Lax`, 12 годин; у БД лише SHA-256 токена | `security.py`, таблиця `sessions` |
 | CSRF | CSRF-токен сесії в заголовку `X-CSRF-Token` (порівняння `hmac.compare_digest`) + перевірка `Origin` для всіх змін через API | `security.py`, `main.py` |
-| XSS | інтерфейс будує DOM через `textContent` / `createElement`, без `innerHTML`; сувора CSP: `script-src 'self'; style-src 'self'`, без inline-скриптів і стилів; тест шукає `innerHTML`/`eval` у коді | `app/static/js`, `main.py`, `tests/frontend/security.test.mjs` |
-| SQL-ін'єкції | лише параметризовані запити SQLAlchemy; пошук за назвою екранує `%` і `_` | `app/routers/*` |
-| Доступ до чужих даних | кожен маршрут перевіряє власника: план змінює лише організатор, заявки бачить лише він, діалог — лише його учасники, писати можна лише друзям, адмін-маршрути вимагають `role = 'admin'` | `app/routers/*` |
+| XSS | інтерфейс будує DOM через `textContent` / `createElement`, без `innerHTML`; сувора CSP: `script-src 'self'; style-src 'self'`, без inline-скриптів і стилів; тест шукає `innerHTML`/`eval` у коді | `frontend/js`, `main.py`, `tests/frontend/security.test.mjs` |
+| SQL-ін'єкції | лише параметризовані запити SQLAlchemy; пошук за назвою екранує `%` і `_` | `backend/routers/*` |
+| Доступ до чужих даних | кожен маршрут перевіряє власника: план змінює лише організатор, заявки бачить лише він, діалог — лише його учасники, писати можна лише друзям, адмін-маршрути вимагають `role = 'admin'` | `backend/routers/*` |
 | Зміна даних GET-запитом | `GET` нічого не змінює в БД; прочитання повідомлень — окремий `POST /api/messages/{id}/read` з CSRF-токеном і межею `up_to_id` | `messages.py` |
 | Витік персональних даних | публічний профіль — ім'я, вік (не дата народження), район, «про себе», інтереси; email і службові поля не повертаються; точне місце плану — лише організатору й прийнятим | `people.py`, `activities.py` |
 | Некоректні дані | Pydantic-схеми з межами довжини й значень + обмеження в БД (CHECK, FK, UNIQUE) | `schemas.py`, `db/schema.sql` |
@@ -42,4 +42,4 @@
 
 ## Перевірки
 
-Захисні сценарії покриті тестами (`tests/test_auth.py`, `test_deploy.py`, `test_people.py`, `test_social.py`, `test_activities.py`, `test_database.py`, `tests/frontend/security.test.mjs`): HttpOnly-cookie, хеш токена в БД, CSRF і чужий `Origin`, ліміт входу (зокрема 10 паралельних спроб), завершення сесій, приховування приватних полів, доступ лише власника, перекодування аватара й перевірка розмірів, права ролі `linkup_app`, заголовки безпеки. Браузерна перевірка 05.12.2026 — без порушень CSP і помилок консолі, див. [TESTING.md](TESTING.md). Конфігурацію для Render перевірено локально в Docker на PostgreSQL 17 (див. [TESTING.md](TESTING.md)).
+Захисні сценарії покриті тестами (`tests/backend/test_auth.py`, `test_deploy.py`, `test_people.py`, `test_social.py`, `test_activities.py`, `test_database.py`, `tests/frontend/security.test.mjs`): HttpOnly-cookie, хеш токена в БД, CSRF і чужий `Origin`, ліміт входу (зокрема 10 паралельних спроб), завершення сесій, приховування приватних полів, доступ лише власника, перекодування аватара й перевірка розмірів, права ролі `linkup_app`, заголовки безпеки. Браузерна перевірка 05.12.2026 — без порушень CSP і помилок консолі, див. [TESTING.md](TESTING.md). Конфігурацію для Render перевірено локально в Docker на PostgreSQL 17 (див. [TESTING.md](TESTING.md)).

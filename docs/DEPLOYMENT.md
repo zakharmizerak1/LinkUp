@@ -73,7 +73,7 @@ Render → `LinkUp` → Environment. Значення в `<…>` згенеру�
 Команда запуску з `Dockerfile`:
 
 ```sh
-python manage.py init-db && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-server-header
+python manage.py init-db && exec python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-server-header
 ```
 
 **Ініціалізація відбувається під час запуску контейнера.** `init-db`:

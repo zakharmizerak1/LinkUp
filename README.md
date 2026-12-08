@@ -94,15 +94,37 @@ erDiagram
 ## Структура
 
 ```
-app/           main.py (заголовки безпеки, ліміти) · config.py · db.py · models.py · schemas.py · security.py
-app/routers/   auth · profile · people · activities · requests · friends · messages · notifications · admin · catalog
-app/static/    index.html · app.js · js/{api.js, core, components, pages} · css · vendor/leaflet · fonts
-db/            schema.sql · views.sql · seed.sql · grants.sql · app_role.sh · demo.sql
-tests/         pytest на PostgreSQL · tests/frontend (node --test)
-docs/          документація, скриншоти
-manage.py      create-admin · reset-password · init-db
-Dockerfile     образ для Docker Compose і Render
+LinkUp/
+├── backend/            сервер на FastAPI (Python-пакет)
+│   ├── main.py         застосунок: заголовки безпеки, ліміти запитів, роздача frontend
+│   ├── config.py       налаштування зі змінних середовища
+│   ├── db.py           підключення до PostgreSQL (SQLAlchemy)
+│   ├── models.py       ORM-моделі таблиць
+│   ├── schemas.py      перевірка вхідних даних API (Pydantic)
+│   ├── security.py     паролі, сесії, CSRF, ліміти входу
+│   └── routers/        маршрути API: auth, profile, people, activities, requests,
+│                       friends, messages, notifications, admin, catalog
+├── frontend/           односторінковий інтерфейс, сервер віддає його за адресою /static/
+│   ├── index.html      єдина HTML-сторінка
+│   ├── app.js          точка входу: таблиця маршрутів сторінок
+│   ├── theme-init.js   тема до першого малювання сторінки
+│   ├── js/             api.js, core/ (роутер, DOM, формати), components/, pages/
+│   ├── css/            токени, базові стилі, компоненти, розкладка
+│   ├── fonts/  img/    шрифти й фото з ліцензіями
+│   └── vendor/         Leaflet 1.9.4
+├── db/                 SQL: schema, views, seed, grants, роль застосунку, демонстраційні запити
+├── tests/
+│   ├── backend/        pytest на справжньому PostgreSQL
+│   └── frontend/       тести JavaScript (node --test)
+├── docs/               документація, діаграми, скриншоти, посібник для захисту
+├── .vscode/            налаштування VS Code для проєкту
+├── manage.py           службові команди: init-db, create-admin, reset-password
+├── Dockerfile          образ для Docker Compose і Render
+├── compose.yaml        локальний запуск: PostgreSQL і застосунок
+└── requirements*.txt   залежності Python (робочі й для тестів)
 ```
+
+`backend/` і `frontend/` розділено за мовою й місцем виконання: Python працює на сервері, HTML, CSS і JavaScript — у браузері. Адреси статичних файлів не змінилися (`/static/...`), тож інтерфейс і API працюють як раніше.
 
 ## Локальний запуск
 
@@ -137,6 +159,8 @@ node --test tests/frontend
 
 101 тест pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — у [docs/TESTING.md](docs/TESTING.md).
 
+У VS Code тести видно на панелі Testing. Адресу сервера тестів VS Code бере з файлу `.env.test` з рядком `LINKUP_TEST_SERVER=postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433`; цей файл у Git не потрапляє. Тести JavaScript запускає задача «Тести JavaScript» (Terminal → Run Task).
+
 ## Обмеження демоверсії
 
 Демоверсія працює на безкоштовному тарифі Render:
@@ -150,7 +174,7 @@ node --test tests/frontend
 
 ## Документація
 
-- [Посібник для захисту](STUDENT_GUIDE.md): що показати й як пояснити базу даних.
+- [Посібник для захисту](docs/STUDENT_GUIDE.md): що показати й як пояснити базу даних.
 - [База даних](docs/DATABASE.md) · [Транзакції](docs/TRANSACTIONS.md) · [Демонстрація в DBeaver](docs/DBEAVER_DEMO.md)
 - [API](docs/API.md) · [Безпека](docs/SECURITY.md) · [Тестування](docs/TESTING.md) · [Вимоги](docs/REQUIREMENTS.md) · [Рішення](docs/DECISIONS.md)
 - [Розгортання на Render](docs/DEPLOYMENT.md) · [Дизайн-система](docs/design/DESIGN_SYSTEM.md) · [Історія змін](docs/CHANGELOG.md)
@@ -158,10 +182,10 @@ node --test tests/frontend
 ## Ліцензії та атрибуція
 
 - Код LinkUp — автор проєкту. Ліцензію для повторного використання коду автор не визначав, тому всі права належать йому.
-- [Leaflet](https://leafletjs.com) 1.9.4 — BSD 2-Clause (`app/static/vendor/leaflet-1.9.4/LICENSE`).
-- Шрифти Unbounded і Commissioner — SIL Open Font License 1.1 (`app/static/fonts/OFL-*.txt`).
-- Іконки [Lucide](https://lucide.dev) — ISC (`app/static/LICENSE-lucide.txt`).
-- Фото Стрийського парку — Galvm, Wikimedia Commons, CC BY-SA 4.0 (`app/static/img/photos/CREDITS.txt`).
+- [Leaflet](https://leafletjs.com) 1.9.4 — BSD 2-Clause (`frontend/vendor/leaflet-1.9.4/LICENSE`).
+- Шрифти Unbounded і Commissioner — SIL Open Font License 1.1 (`frontend/fonts/OFL-*.txt`).
+- Іконки [Lucide](https://lucide.dev) — ISC (`frontend/LICENSE-lucide.txt`).
+- Фото Стрийського парку — Galvm, Wikimedia Commons, CC BY-SA 4.0 (`frontend/img/photos/CREDITS.txt`).
 - Картографічні дані © учасники [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL); тайли — сервери OpenStreetMap.
 - **Інструменти.** Код і документацію створено разом з AI-асистентами Claude Code (Anthropic) та Codex (OpenAI) за рішеннями й вимогами автора. Автор перевіряв роботу й запускав тести.
 

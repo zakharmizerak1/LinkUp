@@ -1,0 +1,25 @@
+{
+  // Explorer і пошук без кешів, віртуального середовища й службових тек інструментів.
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    ".venv": true,
+    ".claude": true,
+    ".impeccable": true,
+    ".playwright-mcp": true
+  },
+  "search.exclude": {
+    "frontend/vendor": true,
+    "frontend/fonts": true
+  },
+
+  // Python з локального .venv (python -m venv .venv). На macOS і Linux: .venv/bin/python.
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/Scripts/python.exe",
+
+  // Панель Testing: pytest на PostgreSQL. Адресу сервера тестів (LINKUP_TEST_SERVER)
+  // VS Code бере з .env.test; файл не потрапляє в Git (правило .env.* у .gitignore).
+  "python.envFile": "${workspaceFolder}/.env.test",
+  "python.testing.pytestEnabled": true,
+  "python.testing.unittestEnabled": false,
+  "python.testing.pytestArgs": ["tests", "-p", "no:warnings"]
+}

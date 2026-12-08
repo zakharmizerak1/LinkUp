@@ -22,7 +22,7 @@ log = logging.getLogger("linkup")
 
 config.check_public_config()
 
-STATIC_DIR = Path(__file__).parent / "static"
+STATIC_DIR = Path(__file__).resolve().parent.parent / "frontend"  # HTML, JS, CSS; URL лишається /static/
 
 # Content-Security-Policy: браузер виконує лише наші скрипти й завантажує картинки
 # лише з нашого сайту та сервера тайлів карти OpenStreetMap.

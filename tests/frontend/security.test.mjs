@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 globalThis.window = new EventTarget();
-const { api, setCsrfToken, query, ApiError } = await import('../../app/static/js/api.js');
-const { safeUrl, safeNextPath } = await import('../../app/static/js/core/url.js');
+const { api, setCsrfToken, query, ApiError } = await import('../../frontend/js/api.js');
+const { safeUrl, safeNextPath } = await import('../../frontend/js/core/url.js');
 
 /** Підміняє fetch і повертає список зроблених запитів. */
 function mockFetch(status, body) {
@@ -78,7 +78,7 @@ test('safeNextPath захищає від відкритого перенапра
 });
 
 test('frontend не використовує innerHTML, outerHTML, insertAdjacentHTML, document.write та eval', () => {
-  const root = fileURLToPath(new URL('../../app/static/js', import.meta.url));
+  const root = fileURLToPath(new URL('../../frontend/js', import.meta.url));
   const files = [];
   const walk = (dir) => { for (const name of readdirSync(dir)) { const p = join(dir, name); if (statSync(p).isDirectory()) walk(p); else if (p.endsWith('.js')) files.push(p); } };
   walk(root);

@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 from sqlalchemy.orm import Session
 
-from app import config
+from backend import config
 
 from .conftest import login, register, sql
 
