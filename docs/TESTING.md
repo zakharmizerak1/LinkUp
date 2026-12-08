@@ -35,6 +35,21 @@ node --test tests/frontend
 - Браузер (Playwright): стилі й шрифти завантажено, карта показує 6 позначок, на ширині 390 px немає горизонтальної прокрутки, помилок у консолі й відповідей ≥ 400 немає.
 - Режим Render (`RENDER=true`, `PORT=10000`, нова база): `init-db` створив схему; після перезапуску повідомив «схема вже існує — дані не змінюю; пароль і права linkup_app синхронізовано»; `/api/health` → `ok`, чужий Host → 400, `/openapi.json` віддає сторінку сайту.
 
+## Docker HEALTHCHECK і перехід на роль `linkup_web` (08.12.2026)
+
+Раніше Docker HEALTHCHECK у режимі Render звертався до `127.0.0.1`, і `TrustedHostMiddleware` відповідав 400, тож контейнер позначався `unhealthy` (Render цим не користується, у нього своя перевірка `/api/health`). Тепер перевірка надсилає заголовок Host першої адреси з `LINKUP_ALLOWED_HOSTS`; список дозволених адрес не змінено. Результат: `healthy`.
+
+Сумісність із запланованою заміною ролі застосунку перевірено на тимчасовому PostgreSQL 17, де власник бази, як на Render, не суперкористувач, а має CREATEROLE:
+
+- `linkup_web` створено з правом входу й без атрибутів; права вона отримує через членство в `linkup_app` (`GRANT linkup_app TO linkup_web WITH INHERIT TRUE, SET FALSE`), тому `db/grants.sql` лишається єдиним списком прав;
+- права `linkup_web` і `linkup_app` збігаються: 0 розбіжностей з 122 перевірених (таблиці, представлення, послідовності, `CREATE` у схемі); `DELETE FROM users` і `SET ROLE linkup_app` заборонені;
+- застосунок з `DATABASE_URL` на `linkup_web` і без `LINKUP_OWNER_DATABASE_URL`: `init-db` пропускає ініціалізацію, health → `ok`, вхід → 200 (cookie `HttpOnly; Secure; SameSite=lax`), створення плану → 201, видалення → 204, вихід → 204; з базою з'єднується лише `linkup_web`;
+- після `ALTER ROLE linkup_app NOLOGIN` стара роль не входить, сайт працює й після перезапуску; відкат (`LOGIN` і старий `DATABASE_URL`) теж працює.
+
+Після переходу не варто знову задавати `LINKUP_DB_APP_PASSWORD`: `init-db` поверне ролі `linkup_app` право входу.
+
+Повторний запуск після виправлення: `101 passed` (pytest, тимчасовий PostgreSQL 17), `16 pass, 0 fail` (node).
+
 ## Браузерна перевірка публічної версії (Playwright, 06.12.2026)
 
 Одноразова БД `linkup_e2e`, застосунок під `linkup_app`. Сценарії діями в браузері, а не через API:

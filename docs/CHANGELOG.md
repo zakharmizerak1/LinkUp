@@ -4,6 +4,7 @@
 
 - Серверний код перенесено з `app/` у `backend/`, інтерфейс — з `app/static/` у `frontend/`, Python-тести — у `tests/backend/`; `enhancements.css` — у `frontend/css/`, `STUDENT_GUIDE.md` — у `docs/`.
 - Адреси `/static/...`, API, схема бази й дизайн не змінилися. Команда запуску в `Dockerfile` — `uvicorn backend.main:app`.
+- Docker HEALTHCHECK надсилає Host з `LINKUP_ALLOWED_HOSTS`, тож у режимі Render контейнер більше не позначається `unhealthy`; перевірку Host не послаблено.
 - Додано налаштування VS Code (`.vscode/`): приховані кеші, Python з `.venv`, pytest на панелі Testing, задача для тестів JavaScript.
 
 ## v1.1.0-public-demo (08.12.2026)
