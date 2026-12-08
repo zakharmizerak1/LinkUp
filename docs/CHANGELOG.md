@@ -1,5 +1,12 @@
 # Історія змін LinkUp
 
+## v1.1.0-public-demo (08.12.2026)
+
+- Демоверсія працює на https://linkup-2x12.onrender.com; функції перевірено на живому сайті ([TESTING.md](TESTING.md)).
+- README оформлено заново: банер, архітектура, структура бази, ER-діаграма, скриншоти з живого сайту.
+- Додаткові скриншоти для курсової роботи — `docs/screenshots/coursework/`.
+- `DEPLOYMENT.md`: дата закінчення безкоштовної бази й чек-лист безпеки після запуску.
+
 ## Розгортання на Render (07.12.2026)
 
 - Хостинг — Render, тариф Free: Web Service з `Dockerfile` і PostgreSQL 17 у регіоні Frankfurt. [DEPLOYMENT.md](DEPLOYMENT.md)
