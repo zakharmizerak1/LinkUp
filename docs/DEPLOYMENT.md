@@ -30,7 +30,7 @@
 
 ## 3. Змінні середовища сервісу `LinkUp`
 
-Render → `LinkUp` → Environment. Значення в `<…>` згенеруй сам, наприклад `python -c "import secrets; print(secrets.token_urlsafe(24))"`. Ніде їх не коміть.
+Render → `LinkUp` → Environment. Значення в `<…>` згенеруй сам одразу в буфер обміну, щоб їх не було на екрані й в історії терміналу: `python -c "import secrets; print(secrets.token_urlsafe(24), end='')" | clip` (Windows; на macOS `pbcopy`), потім встав у поле Render. Ніде їх не коміть.
 
 Постійні змінні:
 
@@ -110,21 +110,48 @@ python manage.py init-db && exec python -m uvicorn backend.main:app --host 0.0.0
 - **Перезапуск:** `LinkUp` → Manual Deploy → Restart service (аватари при цьому зникнуть).
 - **Журнали:** `LinkUp` → Logs.
 - **Змінити код запрошення:** Environment → `LINKUP_INVITE_CODE` → Save (сервіс перезапуститься).
-- **Новий пароль користувача:** shell на Free недоступний, тому команду виконують локально з External Database URL (розділ 7) і `DATABASE_URL` на його основі: `python manage.py reset-password EMAIL`.
+- **Новий пароль користувача:** shell на Free недоступний, тому команду виконують локально в образі застосунку. З'єднання беруть з файлу змінних поза репозиторієм (розділ 7), а новий пароль `reset-password` читає з клавіатури без показу на екрані:
+
+  ```sh
+  docker build -t linkup-ops-app .
+  docker run --rm -it --env-file "$SECRETS/render-owner.env" -e DATABASE_URL=postgresql:// \
+    -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt \
+    linkup-ops-app python manage.py reset-password EMAIL
+  ```
 
 ## 7. Резервне копіювання й відновлення
 
-Безкоштовна база Render не має резервних копій, тож копії робимо самі з локального комп'ютера. Потрібен External Database URL з `linkup-db` → Info і тимчасовий дозвіл для своєї IP-адреси в Networking (після копіювання його варто прибрати).
+Безкоштовна база Render не має резервних копій, тож копії робимо самі з локального комп'ютера. Правила:
+
+- **Доступ лише з однієї адреси.** `linkup-db` → Info → Networking: додати правило тільки для своєї IP-адреси (`<IP>/32`), правило `0.0.0.0/0` не додавати. Після копіювання правило видалити.
+- **Пароль не в командному рядку.** Звідти він потрапляє в історію оболонки й видний іншим процесам. External Database URL з `linkup-db` → Info розкладаємо на змінні `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` у файлі поза репозиторієм, доступному лише власнику (далі — `$SECRETS/render-owner.env`), і передаємо в контейнер через `--env-file`. Копії зберігаємо в окремому каталозі поза репозиторієм (`$BACKUPS`).
+- **TLS з перевіркою сертифіката й імені хоста:** `PGSSLMODE=verify-full`. Режим `sslmode=require` шифрує з'єднання, але не перевіряє, з ким воно. В образі `postgres:17-bookworm` немає кореневих сертифікатів, тому додаємо їх у локальний образ.
 
 ```sh
-# копія (локально, через Docker — без встановлення PostgreSQL)
-docker run --rm -v "$PWD:/backup" postgres:17-bookworm \
-  pg_dump "<External Database URL>?sslmode=require" --format=c --no-owner --no-privileges -f /backup/linkup.dump
+# одноразово: pg_dump 17 з кореневими сертифікатами
+printf 'FROM postgres:17-bookworm\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates\n' \
+  | docker build -t linkup-pgtools:17 -
 
-# відновлення в порожню базу
-pg_restore -d "<адреса нової бази>" --no-owner --no-privileges --exit-on-error linkup.dump
-psql "<адреса нової бази>" -f db/grants.sql   # права linkup_app у дамп не входять
+# копія у форматі custom
+docker run --rm --env-file "$SECRETS/render-owner.env" \
+  -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt \
+  -v "$BACKUPS:/backups" linkup-pgtools:17 \
+  pg_dump --format=custom --file=/backups/linkup-YYYYMMDD.dump
+
+# перевірка відновлення: окремий тимчасовий PostgreSQL без мережі, дані в пам'яті
+docker run -d --name linkup-restore-check --network none --tmpfs /var/lib/postgresql/data \
+  -e POSTGRES_HOST_AUTH_METHOD=trust -v "$BACKUPS:/backups:ro" -v "$PWD/db:/repo-db:ro" postgres:17-bookworm
+# зачекати, поки `docker exec linkup-restore-check pg_isready -U postgres` скаже accepting connections
+docker exec linkup-restore-check createdb -U postgres restorecheck
+docker exec linkup-restore-check psql -U postgres -d restorecheck -c "CREATE ROLE linkup_app NOLOGIN"
+docker exec linkup-restore-check pg_restore -U postgres -d restorecheck --no-owner --no-privileges --exit-on-error /backups/linkup-YYYYMMDD.dump
+docker exec linkup-restore-check psql -U postgres -d restorecheck -f /repo-db/grants.sql   # права linkup_app у дамп не входять
+docker rm -f linkup-restore-check
 ```
+
+Після відновлення варто порівняти кількість рядків у кожній таблиці, представлень, тригерів і зовнішніх ключів з оригіналом.
+
+Відновлення в нову базу Render: файл змінних з External URL нової бази, той самий `verify-full`, `pg_restore --no-owner --no-privileges --exit-on-error`. Потім деплой з тимчасовими `LINKUP_OWNER_DATABASE_URL` і `LINKUP_DB_APP_PASSWORD` (розділ 4): `init-db` побачить наявну схему, створить роль `linkup_app` і видасть їй права.
 
 Процедуру `pg_dump --format=c` → `pg_restore` перевірено локально на PostgreSQL 15 (07.12.2026): відновлено ті самі рядки, 4 представлення й тригер. Копію варто зробити до 6 січня 2027 року: після видалення бази дані не повернути.
 
