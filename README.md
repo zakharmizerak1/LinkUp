@@ -1,42 +1,66 @@
-# LinkUp
+<p align="center">
+  <img src="docs/assets/banner.webp" alt="LinkUp — компанія на спільні справи у Львові" width="100%">
+</p>
 
-**Вебзастосунок для пошуку компанії на спільні справи у Львові** — настолки, біг, кіно, прогулянки. Людина створює план («субота, 18:00, настолки, 4 місця») або подає заявку на чужий, шукає людей за віком, районом і спільними інтересами, дружить і листується.
+<p align="center">
+  <a href="https://linkup-2x12.onrender.com"><b>Відкрити демоверсію →</b></a>
+  &nbsp;·&nbsp; <a href="docs/DATABASE.md">База даних</a>
+  &nbsp;·&nbsp; <a href="docs/DEPLOYMENT.md">Розгортання</a>
+</p>
 
-Курсова робота з дисципліни «Бази даних» (тема: «Вебзастосунок для пошуку користувачів для спільних активностей за заданими критеріями»). Головне в проєкті — реляційна база PostgreSQL; вебчастина показує, як вона працює в реальному застосунку.
+**LinkUp** — вебзастосунок для пошуку компанії на спільні справи у Львові: настолки, біг, кіно, прогулянки. Людина створює план («субота, 18:00, настолки, 4 місця») або подає заявку на чужий, шукає людей за віком, районом і спільними інтересами, дружить і листується.
 
-**Демоверсія:** https://linkup-2xl2.onrender.com (Render, безкоштовний тариф: після простою сайт прокидається близько хвилини; [інструкція](docs/DEPLOYMENT.md)). Дані в ній синтетичні, реєстрація — за кодом запрошення.
+Курсова робота з дисципліни «Бази даних» на тему «Вебзастосунок для пошуку користувачів для спільних активностей за заданими критеріями». Головне в проєкті — реляційна база PostgreSQL. Вебчастина показує, як ця база працює в реальному застосунку.
+
+Демоверсія: https://linkup-2x12.onrender.com. Дані в ній синтетичні, реєстрація можлива лише з кодом запрошення.
 
 ![Головна сторінка](docs/screenshots/home-light.webp)
 
-| Каталог планів на карті | Сторінка плану (темна тема) |
-| --- | --- |
-| ![Карта планів](docs/screenshots/explore-map-light.webp) | ![План](docs/screenshots/activity-dark.webp) |
-
-![Профіль людини з відсотком збігу інтересів](docs/screenshots/profile-light.webp)
-
-| Пошук людей (телефон) | Повідомлення (телефон, темна тема) |
-| --- | --- |
-| ![Люди](docs/screenshots/people-mobile.webp) | ![Повідомлення](docs/screenshots/messages-mobile-dark.webp) |
-
 ## Можливості
 
-- Реєстрація й вхід; профіль з районом, інтересами й аватаром (іншим показується вік, а не дата народження).
+- Реєстрація та вхід; профіль з районом, інтересами й аватаром. Іншим людям показується вік, а не дата народження.
 - Плани: створення й редагування, точка зустрічі на карті, пошук за назвою, категорією, районом і датою, карта Leaflet/OpenStreetMap.
-- Заявки на участь: організатор приймає чи відхиляє; останнє місце не можна віддати двічі (`SELECT … FOR UPDATE`). Точне місце бачать лише організатор і прийняті учасники.
+- Заявки на участь: організатор приймає або відхиляє. Останнє місце не можна віддати двічі (`SELECT … FOR UPDATE`). Точне місце бачать лише організатор і прийняті учасники.
 - Пошук людей з відсотком збігу інтересів (коефіцієнт Жаккара в SQL-представленні).
-- Друзі, особисті повідомлення між друзями, сповіщення (створює тригер у БД).
-- Адмінпанель: статистика, блокування, плани, категорії та інтереси.
-- Світла й темна теми, адаптивний інтерфейс від 320 px, доступність з клавіатури.
+- Друзі, особисті повідомлення між друзями, сповіщення (їх створює тригер у базі).
+- Адмінпанель: статистика, блокування людей, плани, категорії та інтереси.
+- Світла й темна теми, адаптивний інтерфейс від 320 px, керування з клавіатури.
 
-Вимоги FR-01–FR-15 і перевірка кожної — [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+Вимоги FR-01–FR-15 і перевірка кожної — у [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
 ## Технології
 
-PostgreSQL 17 · Python 3.14 · FastAPI · SQLAlchemy 2 · psycopg 3 · Argon2id · Pillow · HTML/CSS/JavaScript (ES-модулі, без збирача) · Leaflet 1.9 · Docker Compose · pytest · Playwright (браузерні перевірки).
+| Шар | Що використано |
+| --- | --- |
+| База даних | PostgreSQL 17 |
+| Сервер | Python 3.14, FastAPI, SQLAlchemy 2, psycopg 3, Argon2id, Pillow |
+| Інтерфейс | HTML, CSS, JavaScript (ES-модулі без збирача), Leaflet 1.9 |
+| Запуск | Docker Compose локально, Render (Docker) для демоверсії |
+| Тести | pytest на справжньому PostgreSQL, `node --test`, Playwright для перевірки в браузері |
+
+## Архітектура
+
+```mermaid
+flowchart LR
+    B["Браузер<br/>HTML · CSS · JS-модулі"] -- "JSON через /api" --> F["FastAPI<br/>маршрути, перевірка даних, сесії"]
+    F -- "SQLAlchemy, роль linkup_app" --> P[("PostgreSQL<br/>таблиці, представлення, тригер")]
+    B -. "тайли карти" .-> O["OpenStreetMap"]
+```
+
+Сервер віддає статичний інтерфейс і JSON API з одного процесу. Застосунок працює під роллю `linkup_app`, яка має лише потрібні права (`db/grants.sql`) і не може змінювати схему.
 
 ## База даних
 
-12 таблиць у 3НФ, 4 представлення, 1 тригер, обмеження цілісності (`PRIMARY KEY`, `FOREIGN KEY` з `CASCADE`/`RESTRICT`/`SET NULL`, `UNIQUE`, `CHECK`), індекси під пошук, транзакції з блокуванням рядків і advisory-блокуваннями. Вебзастосунок працює під окремою роллю `linkup_app` з мінімальними правами.
+12 таблиць у третій нормальній формі, 4 представлення, 1 тригер. Обмеження цілісності: `PRIMARY KEY`, `FOREIGN KEY` з `CASCADE`, `RESTRICT` і `SET NULL`, `UNIQUE`, `CHECK`. Є індекси під пошук, транзакції з блокуванням рядків і advisory-блокування.
+
+| Об'єкт | Призначення |
+| --- | --- |
+| `users`, `districts`, `interests`, `user_interests` | люди, райони, інтереси (зв'язок M:N) |
+| `activities`, `categories`, `join_requests` | плани, категорії, заявки на участь |
+| `friendships`, `messages`, `notifications` | дружба, повідомлення, сповіщення |
+| `sessions`, `login_attempts` | сесії входу й невдалі спроби для ліміту |
+| `v_activity_capacity`, `v_user_match`, `v_interest_counts`, `v_admin_stats` | вільні місця, збіг інтересів, популярність інтересів, статистика |
+| тригер `join_requests_notify` | сповіщення про нову заявку й рішення організатора |
 
 ```mermaid
 erDiagram
@@ -55,18 +79,27 @@ erDiagram
     users ||--o{ sessions : "входить"
 ```
 
-Спрощена схема (без `login_attempts` і подвійних зв'язків `friendships`, `messages`, `notifications.actor_id`); повна ER-діаграма з атрибутами, ключами й поясненнями — [docs/DATABASE.md](docs/DATABASE.md). Транзакції — [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md), SQL-демонстрація в DBeaver — [docs/DBEAVER_DEMO.md](docs/DBEAVER_DEMO.md) і [`db/demo.sql`](db/demo.sql).
+Тут показано спрощену схему: без `login_attempts` і без других зв'язків `friendships`, `messages` і `notifications.actor_id`. Повна ER-діаграма з атрибутами — у [docs/DATABASE.md](docs/DATABASE.md) і [зображенні](docs/screenshots/er-diagram.webp). Транзакції описано в [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md), SQL-демонстрацію в DBeaver — у [docs/DBEAVER_DEMO.md](docs/DBEAVER_DEMO.md) і [`db/demo.sql`](db/demo.sql).
+
+## Скриншоти
+
+| Каталог планів на карті | Сторінка плану, темна тема |
+| --- | --- |
+| ![Карта планів](docs/screenshots/explore-map-light.webp) | ![Сторінка плану](docs/screenshots/activity-dark.webp) |
+
+| Профіль людини зі збігом інтересів | Пошук людей, телефон | Повідомлення, телефон |
+| --- | --- | --- |
+| ![Профіль](docs/screenshots/profile-light.webp) | ![Люди](docs/screenshots/people-mobile.webp) | ![Повідомлення](docs/screenshots/messages-mobile-dark.webp) |
 
 ## Структура
 
 ```
-db/            schema.sql (таблиці, обмеження, індекси, тригер) · views.sql · seed.sql (синтетичні дані)
-               grants.sql (права linkup_app) · app_role.sh · demo.sql (запити для DBeaver)
 app/           main.py (заголовки безпеки, ліміти) · config.py · db.py · models.py · schemas.py · security.py
 app/routers/   auth · profile · people · activities · requests · friends · messages · notifications · admin · catalog
 app/static/    index.html · app.js · js/{api.js, core, components, pages} · css · vendor/leaflet · fonts
+db/            schema.sql · views.sql · seed.sql · grants.sql · app_role.sh · demo.sql
 tests/         pytest на PostgreSQL · tests/frontend (node --test)
-docs/          DATABASE · TRANSACTIONS · DBEAVER_DEMO · API · SECURITY · TESTING · REQUIREMENTS · DECISIONS · DEPLOYMENT
+docs/          документація, скриншоти
 manage.py      create-admin · reset-password · init-db
 Dockerfile     образ для Docker Compose і Render
 ```
@@ -81,16 +114,16 @@ docker compose up --build -d --wait
 start http://127.0.0.1:8780   # macOS: open, Linux: xdg-open
 ```
 
-Під час першого запуску PostgreSQL сам виконує `db/schema.sql`, `db/views.sql`, `db/seed.sql`, `db/app_role.sh` і `db/grants.sql`. Демо-люди (синтетичні): `olena`, `taras`, `iryna`, `maksym`, `sofia`, `andrii`, `marta`, `yurii` — адреса `<ім'я>@demo.linkup`, пароль `demo-pass-2026` (**лише локально**; на хостингу його замінює `init-db`).
+Під час першого запуску PostgreSQL сам виконує `db/schema.sql`, `db/views.sql`, `db/seed.sql`, `db/app_role.sh` і `db/grants.sql`. Демо-люди (синтетичні): `olena`, `taras`, `iryna`, `maksym`, `sofia`, `andrii`, `marta`, `yurii`, адреса `<ім'я>@demo.linkup`, пароль `demo-pass-2026`. Цей пароль діє **лише локально**: на хостингу його замінює `init-db`.
 
-Адміністратора створює команда (пароль запитується двічі й не потрапляє в історію терміналу):
+Адміністратора створює команда. Пароль вона запитує двічі, і він не потрапляє в історію терміналу:
 
 ```sh
 docker compose exec app python manage.py create-admin admin@demo.linkup "Адміністратор" 1995-01-15
 docker compose exec app python manage.py reset-password olena@demo.linkup   # новий пароль і завершення всіх сесій
 ```
 
-Зупинка — `docker compose down` (дані залишаються в томі). Почати з чистої бази — `docker compose down -v` і знову `up`.
+Зупинка — `docker compose down`, дані лишаються в томі. Почати з чистої бази — `docker compose down -v` і знову `up`.
 
 **DBeaver:** Host `127.0.0.1`, Port `5433`, Database `linkup_study`, User `linkup_owner`, Password — `POSTGRES_PASSWORD` з `.env`.
 
@@ -102,23 +135,34 @@ LINKUP_TEST_SERVER="postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433
 node --test tests/frontend
 ```
 
-101 тест pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — [docs/TESTING.md](docs/TESTING.md).
+101 тест pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — у [docs/TESTING.md](docs/TESTING.md).
+
+## Обмеження демоверсії
+
+Демоверсія працює на безкоштовному тарифі Render:
+
+- після 15 хвилин без відвідувачів сервер засинає, і перше відкриття триває близько хвилини;
+- завантажені аватари зберігаються без постійного диска й зникають після перезапуску або нового деплою;
+- безкоштовна база діє до 6 січня 2027 року, після цього її треба перенести на платний тариф або відновити з резервної копії;
+- реєстрація лише з кодом запрошення, підтвердження email немає.
+
+Подробиці — у [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) і [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Документація
 
-- [Посібник для захисту](STUDENT_GUIDE.md) — що показати й як пояснити базу даних.
+- [Посібник для захисту](STUDENT_GUIDE.md): що показати й як пояснити базу даних.
 - [База даних](docs/DATABASE.md) · [Транзакції](docs/TRANSACTIONS.md) · [Демонстрація в DBeaver](docs/DBEAVER_DEMO.md)
 - [API](docs/API.md) · [Безпека](docs/SECURITY.md) · [Тестування](docs/TESTING.md) · [Вимоги](docs/REQUIREMENTS.md) · [Рішення](docs/DECISIONS.md)
 - [Розгортання на Render](docs/DEPLOYMENT.md) · [Дизайн-система](docs/design/DESIGN_SYSTEM.md) · [Історія змін](docs/CHANGELOG.md)
 
 ## Ліцензії та атрибуція
 
-- Код LinkUp — автор проєкту. Ліцензію для повторного використання коду автор не визначав; без неї всі права належать автору.
+- Код LinkUp — автор проєкту. Ліцензію для повторного використання коду автор не визначав, тому всі права належать йому.
 - [Leaflet](https://leafletjs.com) 1.9.4 — BSD 2-Clause (`app/static/vendor/leaflet-1.9.4/LICENSE`).
 - Шрифти Unbounded і Commissioner — SIL Open Font License 1.1 (`app/static/fonts/OFL-*.txt`).
 - Іконки [Lucide](https://lucide.dev) — ISC (`app/static/LICENSE-lucide.txt`).
 - Фото Стрийського парку — Galvm, Wikimedia Commons, CC BY-SA 4.0 (`app/static/img/photos/CREDITS.txt`).
 - Картографічні дані © учасники [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL); тайли — сервери OpenStreetMap.
-- **Інструменти.** Код і документацію створено разом з AI-асистентами Claude Code (Anthropic) та Codex (OpenAI) за рішеннями й вимогами автора; автор перевіряв роботу й запускав тести.
+- **Інструменти.** Код і документацію створено разом з AI-асистентами Claude Code (Anthropic) та Codex (OpenAI) за рішеннями й вимогами автора. Автор перевіряв роботу й запускав тести.
 
 Повна версія з анкетою, відгуками, скаргами й груповими чатами збережена в тегах `v0.9.0-functional` і `v0.9.1-urban-design`.

@@ -9,12 +9,10 @@
 - Повторний `init-db` з `LINKUP_DB_APP_PASSWORD` відновлює роль `linkup_app` (пароль і права з `grants.sql`), не змінюючи таблиць і записів, і перевіряє вхід ролі та збіг пароля з `DATABASE_URL`.
 - На Render `LINKUP_TRUST_PROXY=0`: поведінку проксі щодо `X-Forwarded-For` не задокументовано.
 
-## Розгортання на PythonAnywhere (07.12.2026)
+## Підготовка до PythonAnywhere (07.12.2026, скасовано)
 
-- Хостинг — PythonAnywhere (ASGI-сайт, Uvicorn на unix-сокеті): `deploy/pythonanywhere/start.sh`, секрети поза репозиторієм. [DEPLOYMENT.md](DEPLOYMENT.md)
-- IP клієнта для лімітів — лише остання адреса `X-Forwarded-For`, яку гарантує хостинг; `X-Real-IP` ігнорується.
-- Прибрано налаштування Railway (`docker-entrypoint.sh`, запуск від root); `Dockerfile` лишився для локального Docker Compose.
-- Перевірено на PostgreSQL 15 і Python 3.13: 96 тестів, `init-db`, резервна копія й відновлення.
+- Адаптацію під PythonAnywhere замінено розгортанням на Render: безкоштовний тариф PythonAnywhere не має PostgreSQL. Скрипт запуску видалено.
+- Залишилися зміни, корисні для будь-якого хостингу: IP клієнта за проксі — лише остання адреса `X-Forwarded-For`, `X-Real-IP` ігнорується; прибрано налаштування Railway (`docker-entrypoint.sh`, запуск від root).
 
 ## Публічна демоверсія — release/public-demo (06.12.2026)
 
