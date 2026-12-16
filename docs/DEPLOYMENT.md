@@ -1,5 +1,7 @@
 # Розгортання на Render
 
+> Нижче описано первинне розгортання. Якщо для входу використовується `linkup_web`, а `linkup_app` має атрибут `NOLOGIN`, повторне задання `LINKUP_DB_APP_PASSWORD` під час ініціалізації може повернути `linkup_app` право входу. Див. [перевірку на тимчасовій БД](TESTING.md). Ця інструкція не призначена для повторної ініціалізації чинної бази.
+
 Публічна версія LinkUp — демонстрація курсової роботи, а не відкрита соціальна мережа. У базі лише синтетичні дані, реєстрація можлива тільки з кодом запрошення. Локальний запуск через Docker Compose (README) від цього не змінюється.
 
 Адреса: **https://linkup-2x12.onrender.com**. Регіон сервісів — Frankfurt.
@@ -80,7 +82,7 @@ python manage.py init-db && exec python -m uvicorn backend.main:app --host 0.0.0
 
 - без `LINKUP_OWNER_DATABASE_URL` нічого не робить;
 - якщо таблиця `users` уже є, таблиць і записів не змінює. Коли задано `LINKUP_DB_APP_PASSWORD`, лише відновлює роль `linkup_app`: створює її, якщо немає, задає пароль з `LINKUP_DB_APP_PASSWORD` і заново видає права з `db/grants.sql`. Без цієї змінної пише «схема вже існує — дані не змінюю»;
-- інакше в одній транзакції виконує `db/schema.sql`, `db/views.sql`, `db/seed.sql`, замінює відомий з репозиторію пароль демо-людей (`demo-pass-2026`) на `LINKUP_DEMO_PASSWORD`, створює адміністратора, роль `linkup_app` з паролем `LINKUP_DB_APP_PASSWORD` і видає їй права з `db/grants.sql`;
+- інакше в одній транзакції виконує `db/schema.sql`, `db/views.sql`, `db/seed.sql`, замінює пароль із локального набору даних на `LINKUP_DEMO_PASSWORD`, створює адміністратора, роль `linkup_app` з паролем `LINKUP_DB_APP_PASSWORD` і видає їй права з `db/grants.sql`;
 - наприкінці входить як `linkup_app` з `LINKUP_DB_APP_PASSWORD`, перевіряє, що роль не має атрибутів SUPERUSER, CREATEROLE, CREATEDB, BYPASSRLS, і що пароль у `DATABASE_URL` той самий;
 - якщо ініціалізація чи перевірка не вдалася, сервер не стартує, а база лишається без змін.
 
@@ -101,7 +103,7 @@ python manage.py init-db && exec python -m uvicorn backend.main:app --host 0.0.0
 1. `https://linkup-2x12.onrender.com/api/health` → `{"status":"ok"}` (перевіряє і з'єднання з базою). Цю ж адресу Render перевіряє кожні кілька секунд із заголовком `Host: linkup-2x12.onrender.com`, тому він має бути в `LINKUP_ALLOWED_HOSTS`.
 2. `https://linkup-2x12.onrender.com/openapi.json` повертає сторінку сайту, а не JSON.
 3. Реєстрація без коду → «Неправильний код запрошення».
-4. Вхід демо-людини (`olena@demo.linkup`) з новим паролем; старий `demo-pass-2026` не підходить.
+4. Вхід демо-людини (`olena@demo.linkup`) з новим паролем; старий пароль із локального набору даних не підходить.
 5. У відповіді на вхід cookie має прапорці `HttpOnly; Secure; SameSite=lax`, є заголовок `Strict-Transport-Security`.
 
 ## 6. Оновлення й перезапуск

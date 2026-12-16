@@ -13,18 +13,60 @@
 | `tests/backend/test_init_db.py` | 3 | `manage.py init-db` в окремій базі: повторний запуск з іншим паролем ролі `linkup_app` відновлює вхід і права, не змінюючи записів і не додаючи привілеїв; різні паролі в `DATABASE_URL` і `LINKUP_DB_APP_PASSWORD` зупиняють запуск; без пароля ролі наявна схема пропускається |
 | `tests/frontend/*.test.mjs` | 16 | форматування дат і статусів; API-клієнт (CSRF-заголовок, помилки, подія виходу), безпечні URL, відсутність `innerHTML`/`eval` |
 
-Python-тести працюють на справжньому PostgreSQL: створюють окрему базу `linkup_test` з тих самих `db/*.sql` (разом з `grants.sql`) і запускають застосунок **під роллю `linkup_app`**, тож нестача потрібного права БД одразу дає помилку тесту. Навчальна база `linkup_study` не змінюється.
+### Підготовка даних для тестів із ZIP
+
+Для звичайного запуску сайту цей крок пропустіть. Зареєструйте власні локальні профілі. Якщо використовуєте клон Git або ZIP із GitHub, одразу перейдіть до ізольованого запуску.
+
+У комплекті для здачі вилучено спільний локальний пароль із коментаря початкових даних і тестової константи. Для серверних тестів розпакуйте ZIP **ще раз в окрему тимчасову теку**, перейдіть у її LinkUp і створіть віртуальне середовище із залежностями за README. Не запускайте там Compose. Блок нижче заповнює лише тестове значення та вісім синтетичних хешів у цій одноразовій копії. Він не підключається до БД і не друкує пароль. Не публікуйте підготовлену копію.
 
 ```sh
-LINKUP_TEST_SERVER="postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433" .venv/Scripts/python -m pytest -q tests
-node --test tests/frontend
+.venv/bin/python - <<'PY'
+import re
+import secrets
+from pathlib import Path
+from argon2 import PasswordHasher
+
+seed = Path("db/seed.sql")
+fixture = Path("tests/backend/conftest.py")
+marker = "__LINKUP_LOCAL_FIXTURE__"
+source, sql = fixture.read_text(), seed.read_text()
+if Path(".git").exists() or source.count(marker) != 1 or sql.count(marker) != 1:
+    raise SystemExit("Потрібна окрема свіжа копія із ZIP")
+value = secrets.token_hex(24)
+digest = PasswordHasher().hash(value)
+sql, count = re.subn(r"'\$argon2id\$[^']+'", lambda _: "'" + digest + "'", sql)
+if count != 8:
+    raise SystemExit("Перевірте версію db/seed.sql")
+seed.write_text(sql.replace(marker, "вилучено"))
+fixture.write_text(source.replace(marker, value))
+PY
 ```
 
-**Результат 06.12.2026 (гілка `release/public-demo`):** `96 passed` (pytest), `16 pass, 0 fail` (node).
+Продовжуйте в цій самій теці. Після перевірки не використовуйте цю копію для розгортання чи поширення.
 
-Перевірка, що паралельні тести справді ловлять помилку: з вимкненим `lock_login_keys` тест входу дає 10 × 401 замість 5; зі старою версією `accept_request` тест дружби дає `[200, 200]` і два сповіщення.
+### Ізольований запуск на macOS
 
-Тести можна запускати й на окремому тимчасовому сервері, не чіпаючи навчального контейнера: `docker run -d -p 127.0.0.1:5499:5432 --tmpfs /var/lib/postgresql/data -e POSTGRES_USER=linkup_owner -e POSTGRES_PASSWORD=<тимчасовий пароль> postgres:17-bookworm` і `LINKUP_TEST_SERVER=postgresql://linkup_owner:<тимчасовий пароль>@127.0.0.1:5499`.
+Попередньо встановіть залежності за README. Для тестів використовуйте новий контейнер без постійного тому. Потрібен вільний порт 5499. Не підставляйте адресу навчальної чи віддаленої бази. Набір перестворює `linkup_test` і `linkup_init_test`, а під час перевірки ініціалізації змінює параметри спільної для сервера ролі `linkup_app`.
+
+У zsh запустіть перший блок. Якщо Docker повідомив про помилку, зупиніться й перевірте назву контейнера та порт.
+
+```sh
+export POSTGRES_PASSWORD="$(.venv/bin/python -c 'import secrets; print(secrets.token_hex(24))')"
+docker run --rm -d --name linkup-tests-only --tmpfs /var/lib/postgresql/data -p 127.0.0.1:5499:5432 -e POSTGRES_USER=linkup_owner -e POSTGRES_PASSWORD postgres:17-bookworm
+docker exec linkup-tests-only pg_isready -h 127.0.0.1 -U linkup_owner -d postgres
+```
+
+Коли остання команда покаже `accepting connections`, у тому самому терміналі виконайте
+
+```sh
+export LINKUP_TEST_SERVER="postgresql://linkup_owner:${POSTGRES_PASSWORD}@127.0.0.1:5499"
+.venv/bin/python -m pytest -q tests/backend
+node --test tests/frontend/*.test.mjs
+unset POSTGRES_PASSWORD LINKUP_TEST_SERVER
+docker stop linkup-tests-only
+```
+
+Фікстури застосовують SQL зі схеми, представлень, початкових даних і прав. Для звичайних операцій тести перемикаються на роль `linkup_app`. Попередній результат для `0cda498` становить 101 + 16 успішних перевірок. 16.12.2026 повторено лише клієнтські тести (16 із 16).
 
 ## Перевірка після реорганізації структури (08.12.2026)
 
@@ -82,7 +124,7 @@ node --test tests/frontend
 - Без змінних середовища застосунок не стартує: `RuntimeError: Небезпечні налаштування для публічного сайту: …`.
 - Власник без `CREATEROLE`: `init-db` зупиняється з поясненням, у базі 0 таблиць.
 - Повна конфігурація: `init-db` створив 12 таблиць, 16 зовнішніх ключів, 4 представлення, 1 тригер, 9 користувачів; `linkup_app` не суперкористувач і не створює ролей; Uvicorn слухає `0.0.0.0:10000`.
-- `/api/health` з `Host: linkup-2x12.onrender.com` → `{"status":"ok"}`; інший Host → 400; `/openapi.json` віддає сторінку сайту; реєстрація без коду → «Неправильний код запрошення»; `demo-pass-2026` → 401, новий демо-пароль → 200, cookie `HttpOnly; Secure; SameSite=lax`, є `Strict-Transport-Security`.
+- `/api/health` з `Host: linkup-2x12.onrender.com` → `{"status":"ok"}`; інший Host → 400; `/openapi.json` віддає сторінку сайту; реєстрація без коду → «Неправильний код запрошення»; пароль із локального набору даних → 401, новий демо-пароль → 200, cookie `HttpOnly; Secure; SameSite=lax`, є `Strict-Transport-Security`.
 - Після перезапуску контейнера: «схема вже існує — дані не змінюю», 9 користувачів.
 - pytest: `98 passed`; після додавання `tests/backend/test_init_db.py` — `101 passed`.
 

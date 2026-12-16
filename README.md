@@ -1,5 +1,7 @@
+# LinkUp
+
 <p align="center">
-  <img src="docs/assets/banner.webp" alt="LinkUp — компанія на спільні справи у Львові" width="100%">
+  <img src="docs/assets/banner.webp" alt="LinkUp – компанія на спільні справи у Львові" width="100%">
 </p>
 
 <p align="center">
@@ -8,15 +10,24 @@
   &nbsp;·&nbsp; <a href="docs/DEPLOYMENT.md">Розгортання</a>
 </p>
 
-**LinkUp** — вебзастосунок для пошуку компанії на спільні справи у Львові: настолки, біг, кіно, прогулянки. Людина створює план («субота, 18:00, настолки, 4 місця») або подає заявку на чужий, шукає людей за віком, районом і спільними інтересами, дружить і листується.
+**LinkUp** – вебзастосунок для пошуку компанії на спільні справи у Львові: настолки, біг, кіно, прогулянки. Людина створює план («субота, 18:00, настолки, 4 місця») або подає заявку на чужий, шукає людей за віком, районом і спільними інтересами, дружить і листується.
 
-Курсова робота з дисципліни «Бази даних» на тему «Вебзастосунок для пошуку користувачів для спільних активностей за заданими критеріями». Головне в проєкті — реляційна база PostgreSQL. Вебчастина показує, як ця база працює в реальному застосунку.
+Курсова робота з дисципліни «Бази даних» на тему «Вебзастосунок для пошуку користувачів для спільних активностей за заданими критеріями». Головне в проєкті – реляційна база PostgreSQL. Вебчастина показує, як ця база працює в реальному застосунку.
 
 Демоверсія: https://linkup-2x12.onrender.com. Дані в ній синтетичні, реєстрація можлива лише з кодом запрошення.
 
 ![Головна сторінка](docs/screenshots/home-light.webp)
 
-## Можливості
+## Автор і загальна інформація
+
+- **Автор** – Мізерак Захар Володимирович, група ФеП-21.
+- **Керівник** – Мисюк Роман Володимирович, кандидат технічних наук, доцент.
+- **Львівський національний університет імені Івана Франка**, факультет електроніки та комп’ютерних технологій, кафедра системного проектування.
+- **F2 Інженерія програмного забезпечення**, 2 курс, 3 семестр, Львів, 2026.
+- Тип проєкту – односторінковий вебзастосунок із REST API. Мови – Python, JavaScript, SQL і PL/pgSQL.
+- Гілка `release/public-demo`. Документацію перевірено 16.12.2026.
+
+## Функціонал
 
 - Реєстрація та вхід; профіль з районом, інтересами й аватаром. Іншим людям показується вік, а не дата народження.
 - Плани: створення й редагування, точка зустрічі на карті, пошук за назвою, категорією, районом і датою, карта Leaflet/OpenStreetMap.
@@ -26,7 +37,7 @@
 - Адмінпанель: статистика, блокування людей, плани, категорії та інтереси.
 - Світла й темна теми, адаптивний інтерфейс від 320 px, керування з клавіатури.
 
-Вимоги FR-01–FR-15 і перевірка кожної — у [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
+Вимоги FR-01–FR-15 і перевірка кожної – у [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
 ## Технології
 
@@ -47,7 +58,7 @@ flowchart LR
     B -. "тайли карти" .-> O["OpenStreetMap"]
 ```
 
-Сервер віддає статичний інтерфейс і JSON API з одного процесу. Застосунок працює під роллю `linkup_app`, яка має лише потрібні права (`db/grants.sql`) і не може змінювати схему.
+Сервер віддає статичний інтерфейс і JSON API з одного процесу. Локально застосунок працює під роллю `linkup_app`, яка має лише потрібні права (`db/grants.sql`) і не може змінювати схему.
 
 ## База даних
 
@@ -79,7 +90,7 @@ erDiagram
     users ||--o{ sessions : "входить"
 ```
 
-Тут показано спрощену схему: без `login_attempts` і без других зв'язків `friendships`, `messages` і `notifications.actor_id`. Повна ER-діаграма з атрибутами — у [docs/DATABASE.md](docs/DATABASE.md) і [зображенні](docs/screenshots/er-diagram.webp). Транзакції описано в [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md), SQL-демонстрацію в DBeaver — у [docs/DBEAVER_DEMO.md](docs/DBEAVER_DEMO.md) і [`db/demo.sql`](db/demo.sql).
+Тут показано спрощену схему: без `login_attempts` і без других зв'язків `friendships`, `messages` і `notifications.actor_id`. Повна ER-діаграма з атрибутами – у [docs/DATABASE.md](docs/DATABASE.md) і [зображенні](docs/screenshots/er-diagram.webp). Транзакції описано в [docs/TRANSACTIONS.md](docs/TRANSACTIONS.md), SQL-демонстрацію в DBeaver – у [docs/DBEAVER_DEMO.md](docs/DBEAVER_DEMO.md) і [`db/demo.sql`](db/demo.sql).
 
 ## Скриншоти
 
@@ -91,7 +102,7 @@ erDiagram
 | --- | --- | --- |
 | ![Профіль](docs/screenshots/profile-light.webp) | ![Люди](docs/screenshots/people-mobile.webp) | ![Повідомлення](docs/screenshots/messages-mobile-dark.webp) |
 
-## Структура
+## Структура файлів
 
 ```
 LinkUp/
@@ -124,53 +135,102 @@ LinkUp/
 └── requirements*.txt   залежності Python (робочі й для тестів)
 ```
 
-`backend/` і `frontend/` розділено за мовою й місцем виконання: Python працює на сервері, HTML, CSS і JavaScript — у браузері. Адреси статичних файлів не змінилися (`/static/...`), тож інтерфейс і API працюють як раніше.
+`backend/` і `frontend/` розділено за мовою й місцем виконання: Python працює на сервері, HTML, CSS і JavaScript – у браузері. Адреси статичних файлів не змінилися (`/static/...`), тож інтерфейс і API працюють як раніше.
 
-## Локальний запуск
+## Запуск з нуля
 
-Потрібен Docker Desktop.
+Потрібен Docker Desktop із Compose v2. Запустіть Docker Desktop і дочекайтеся готовності рушія. Для клонування потрібні Git і доступ до репозиторію. Якщо маєте ZIP, розпакуйте його, перейдіть у теку з `compose.yaml` і почніть із `docker compose version`.
 
 ```sh
-cp .env.example .env          # і впиши два довгі випадкові паролі
+git clone -b release/public-demo https://github.com/zakharmizerak1/LinkUp.git
+cd LinkUp
+docker compose version
+cp -n .env.example .env
+```
+
+### Конфігурація середовища
+
+У новому `.env` задайте різні довгі випадкові значення з латинських літер і цифр для `POSTGRES_PASSWORD` (власник БД) та `LINKUP_DB_APP_PASSWORD` (сервер застосунку). Не публікуйте цей файл. Порти `LINKUP_PORT` і `LINKUP_DB_PORT` за замовчуванням дорівнюють 8780 і 5433. Змінні хостингу для локального запуску не потрібні.
+
+```sh
 docker compose up --build -d --wait
-start http://127.0.0.1:8780   # macOS: open, Linux: xdg-open
+docker compose ps
+curl -fsS http://127.0.0.1:8780/api/health
 ```
 
-Під час першого запуску PostgreSQL сам виконує `db/schema.sql`, `db/views.sql`, `db/seed.sql`, `db/app_role.sh` і `db/grants.sql`. Демо-люди (синтетичні): `olena`, `taras`, `iryna`, `maksym`, `sofia`, `andrii`, `marta`, `yurii`, адреса `<ім'я>@demo.linkup`, пароль `demo-pass-2026`. Цей пароль діє **лише локально**: на хостингу його замінює `init-db`.
+Образ застосунку містить залежності з `requirements.txt`. Для порожнього тому PostgreSQL виконує `db/schema.sql`, `db/views.sql`, `db/seed.sql`, `db/app_role.sh` і `db/grants.sql` саме в такому порядку. Повторний запуск зберігає наявні дані. У DBeaver виберіть PostgreSQL, вузол `127.0.0.1`, порт `5433`, базу `linkup_study`, користувача `linkup_owner` і пароль власника з вашого файлу.
 
-Адміністратора створює команда. Пароль вона запитує двічі, і він не потрапляє в історію терміналу:
+Відкрийте [сайт](http://127.0.0.1:8780) або [Swagger UI](http://127.0.0.1:8780/docs). Зареєструйте локальний профіль. За потреби замініть приклад пошти, імені й дати народження власними локальними значеннями та створіть адміністратора. Команда запитує пароль двічі.
 
 ```sh
-docker compose exec app python manage.py create-admin admin@demo.linkup "Адміністратор" 1995-01-15
-docker compose exec app python manage.py reset-password olena@demo.linkup   # новий пароль і завершення всіх сесій
+docker compose exec app python manage.py create-admin admin@linkup.local Адмін 1990-01-01
 ```
 
-Зупинка — `docker compose down`, дані лишаються в томі. Почати з чистої бази — `docker compose down -v` і знову `up`.
+Для зупинки зі збереженням даних виконайте `docker compose stop`.
 
-**DBeaver:** Host `127.0.0.1`, Port `5433`, Database `linkup_study`, User `linkup_owner`, Password — `POSTGRES_PASSWORD` з `.env`.
+## Приклади REST API
 
-## Тести
+За кодом обробників обидва запити без cookie повертають HTTP 200. Нижче наведено тіла відповідей.
+
+```http
+GET /api/health
+```
+```json
+{"status":"ok"}
+```
+```http
+GET /api/auth/session
+```
+```json
+{"user":null,"csrf_token":null}
+```
+
+Перший запит виконує `SELECT 1`. Другий перевіряє сесію. Для змін від імені користувача клієнт передає cookie сесії та заголовок `X-CSRF-Token`. [Маршрути й права доступу](docs/API.md).
+
+## Інструкція користувача
+
+1. У «Планах» виберіть район і дату. Перевірте кількість місць на сторінці активності.
+2. Після входу додайте інтереси до профілю. У розділі «Люди» задайте діапазон віку й порівняйте відсотки збігу.
+3. Створіть майбутній план на двох. Організатор уже займає одне місце. В іншому профілі подайте заявку. Поверніться до профілю організатора, відкрийте заявки до плану й прийміть її.
+4. Перевірте, що вільних місць не лишилося, а прийнятий учасник бачить адресу й сповіщення. Для листування спершу підтвердьте дружбу.
+
+## Тестування
+
+Для тестів окремо встановіть Python 3.14 і Node.js 22 або новіший. Команди для macOS наведено нижче. Лише для архіву здачі з маркером `__LINKUP_LOCAL_FIXTURE__` спершу підготуйте одноразову копію з тестовими даними за першим підрозділом [docs/TESTING.md](docs/TESTING.md). Перш ніж запускати pytest, налаштуйте **окремий тимчасовий PostgreSQL 17** за [інструкцією](docs/TESTING.md). Тести повторно створюють бази `linkup_test` і `linkup_init_test` та тимчасово змінюють роль на тестовому сервері.
 
 ```sh
-python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
-LINKUP_TEST_SERVER="postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433" .venv/Scripts/python -m pytest -q tests
-node --test tests/frontend
+python3.14 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+node --test tests/frontend/*.test.mjs
+# Лише після налаштування LINKUP_TEST_SERVER для окремого сервера
+.venv/bin/python -m pytest -q tests/backend
 ```
 
-101 тест pytest на справжньому PostgreSQL (окрема база `linkup_test`, застосунок під роллю `linkup_app`) і 16 тестів JavaScript. Докладніше — у [docs/TESTING.md](docs/TESTING.md).
+Для коміту `0cda498` раніше підтверджено 101 успішний серверний тест і 16 клієнтських. 16.12.2026 повторно пройдено 16 клієнтських тестів.
 
-У VS Code тести видно на панелі Testing. Адресу сервера тестів VS Code бере з файлу `.env.test` з рядком `LINKUP_TEST_SERVER=postgresql://linkup_owner:<POSTGRES_PASSWORD>@127.0.0.1:5433`; цей файл у Git не потрапляє. Тести JavaScript запускає задача «Тести JavaScript» (Terminal → Run Task).
+## Типові проблеми та рішення
+
+| Ознака | Дія |
+| --- | --- |
+| Compose вимагає змінну | Перевірте обидва поля паролів у локальному `.env` поруч із compose.yaml. |
+| Порт зайнятий | Змініть відповідний порт у `.env`, повторіть запуск і скоригуйте адресу. |
+| Сервіс не готовий | Перевірте `docker compose ps`, потім `docker compose logs --tail 30 db app`. Не публікуйте журнали з приватними даними. |
+| Після редагування .env немає доступу | Для наявного тому потрібні початкові параметри. Зміна файла не оновлює ролі PostgreSQL. |
+
+## Використані джерела
+
+[PostgreSQL 17](https://www.postgresql.org/docs/17/) · [FastAPI](https://fastapi.tiangolo.com/) · [SQLAlchemy](https://docs.sqlalchemy.org/en/21/) · [Docker](https://docs.docker.com/reference/dockerfile/) · [Leaflet](https://leafletjs.com/)
 
 ## Обмеження демоверсії
 
 Демоверсія працює на безкоштовному тарифі Render:
 
 - після 15 хвилин без відвідувачів сервер засинає, і перше відкриття триває близько хвилини;
-- завантажені аватари зберігаються без постійного диска й зникають після перезапуску або нового деплою;
-- безкоштовна база діє до 6 січня 2027 року, після цього її треба перенести на платний тариф або відновити з резервної копії;
+- завантажені аватари зберігаються без постійного диска й зникають після перезапуску або нового розгортання;
+- за попередніми даними, строк дії безкоштовної бази спливає 6 січня 2027 року, після цього її треба перенести на платний тариф або відновити з резервної копії;
 - реєстрація лише з кодом запрошення, підтвердження email немає.
 
-Подробиці — у [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) і [docs/SECURITY.md](docs/SECURITY.md).
+Подробиці – у [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) і [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Документація
 
@@ -181,12 +241,10 @@ node --test tests/frontend
 
 ## Ліцензії та атрибуція
 
-- Код LinkUp — автор проєкту. Ліцензію для повторного використання коду автор не визначав, тому всі права належать йому.
-- [Leaflet](https://leafletjs.com) 1.9.4 — BSD 2-Clause (`frontend/vendor/leaflet-1.9.4/LICENSE`).
-- Шрифти Unbounded і Commissioner — SIL Open Font License 1.1 (`frontend/fonts/OFL-*.txt`).
-- Іконки [Lucide](https://lucide.dev) — ISC (`frontend/LICENSE-lucide.txt`).
-- Фото Стрийського парку — Galvm, Wikimedia Commons, CC BY-SA 4.0 (`frontend/img/photos/CREDITS.txt`).
-- Картографічні дані © учасники [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL); тайли — сервери OpenStreetMap.
+- Код LinkUp – автор проєкту. Ліцензію для повторного використання коду автор не визначав, тому всі права належать йому.
+- [Leaflet](https://leafletjs.com) 1.9.4 – BSD 2-Clause (`frontend/vendor/leaflet-1.9.4/LICENSE`).
+- Шрифти Unbounded і Commissioner – SIL Open Font License 1.1 (`frontend/fonts/OFL-*.txt`).
+- Іконки [Lucide](https://lucide.dev) – ISC (`frontend/LICENSE-lucide.txt`).
+- Фото Стрийського парку – Galvm, Wikimedia Commons, CC BY-SA 4.0 (`frontend/img/photos/CREDITS.txt`).
+- Картографічні дані © учасники [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL); тайли – сервери OpenStreetMap.
 - **Інструменти.** Код і документацію створено разом з AI-асистентами Claude Code (Anthropic) та Codex (OpenAI) за рішеннями й вимогами автора. Автор перевіряв роботу й запускав тести.
-
-Повна версія з анкетою, відгуками, скаргами й груповими чатами збережена в тегах `v0.9.0-functional` і `v0.9.1-urban-design`.
