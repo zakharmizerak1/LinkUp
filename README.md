@@ -247,4 +247,3 @@ node --test tests/frontend/*.test.mjs
 - Іконки [Lucide](https://lucide.dev) – ISC (`frontend/LICENSE-lucide.txt`).
 - Фото Стрийського парку – Galvm, Wikimedia Commons, CC BY-SA 4.0 (`frontend/img/photos/CREDITS.txt`).
 - Картографічні дані © учасники [OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL); тайли – сервери OpenStreetMap.
-- **Інструменти.** Код і документацію створено разом з AI-асистентами Claude Code (Anthropic) та Codex (OpenAI) за рішеннями й вимогами автора. Автор перевіряв роботу й запускав тести.
